@@ -143,3 +143,12 @@ in `docs/agent/`.
 2. Add Developer ID signing and notarization if distribution expands.
 3. Consider Sparkle only when browser-based update installation becomes
    inconvenient.
+
+## Recherche: Modelle und Workflow (18.10.2026)
+
+[Entscheidungsbericht](reports/Local%20Flow%20Modelle%20und%20Workflow.md):
+Apple vorerst beibehalten; im nächsten Umbaublock Stufenmessung und begrenzte
+Bereinigung, Empfängerprüfung und bestätigte Korrekturpaare umsetzen.
+Qwen3-ASR-1.7B und Granite Speech 4.1 erst mit denselben 20 echten Diktaten
+gegen die vorhandenen Engines prüfen; neue Modelle wurden noch nicht lokal
+gemessen. Apple-Streaming und Laufzeit-Updates sind getrennte Messversuche.
