@@ -19,6 +19,7 @@ public enum ModelCatalog {
     public static let whisperRevision = WhisperModel.repositoryRevision
     public static let parakeetRevision = "35156454d1a39de06863303dd209fd2bed6ee079"
     public static let vadRevision = "9ffd54a1e1ee413ddf265af9913beaf518d1639b"
+    public static let cohereRevision = "22225efed010d41d55c7b6e188111088fab07be4"
 
     public static let whisperTurbo = ModelFile(
         fileName: WhisperModel.largeTurbo.fileName,
@@ -45,6 +46,18 @@ public enum ModelCatalog {
         sizeDescription: "1 MB"
     )
 
+    /// Cohere Transcribe 2 (2B, Apache 2.0) as Q5_K: same error rate as Q8_0
+    /// in the CrispASR benchmark at two thirds of the size (see
+    /// research_notes/…/modelle-2026-12-13.md).
+    public static let cohereTranscribe2 = ModelFile(
+        fileName: "cohere-transcribe-2-q5_k.gguf",
+        downloadURL: URL(
+            string: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/\(cohereRevision)/cohere-transcribe-2-q5_k.gguf"
+        )!,
+        sha256: "f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41",
+        sizeDescription: "1,5 GB"
+    )
+
     /// Names accepted by the `--download-model` diagnostic.
     public static func file(named name: String) -> ModelFile? {
         switch name {
@@ -54,6 +67,8 @@ public enum ModelCatalog {
             return whisperTurbo
         case "vad":
             return sileroVAD
+        case "cohere":
+            return cohereTranscribe2
         case "small":
             return ModelFile(
                 fileName: WhisperModel.small.fileName,
@@ -72,17 +87,7 @@ public enum RecognitionEngine: String, CaseIterable, Sendable {
     case apple
     case parakeet
     case whisperTurbo
-
-    public var title: String {
-        switch self {
-        case .apple:
-            return "Apple – neu, empfohlen"
-        case .parakeet:
-            return "Parakeet – neu, für Macs vor macOS 26"
-        case .whisperTurbo:
-            return "Whisper Turbo – bisherige Erkennung"
-        }
-    }
+    case cohere
 
     public var shortTitle: String {
         switch self {
@@ -92,18 +97,61 @@ public enum RecognitionEngine: String, CaseIterable, Sendable {
             return "Parakeet"
         case .whisperTurbo:
             return "Whisper Turbo"
+        case .cohere:
+            return "Cohere"
         }
     }
 
-    public var detail: String {
+    /// One plain sentence that tells the engines apart.
+    public var summary: String {
         switch self {
         case .apple:
-            return "Lokale macOS-Erkennung ohne separaten Modell-Download. Fehlvarianten und Schreibweisen verwaltest du im Wörterbuch."
+            return "In macOS eingebaut und am schnellsten."
         case .parakeet:
-            return "Lokale Erkennung von NVIDIA, einmalig 670 MB. Fehlvarianten und Schreibweisen verwaltest du im Wörterbuch."
+            return "Kompakt und schnell, von NVIDIA."
         case .whisperTurbo:
-            return "Lokale Erkennung mit Worthinweisen aus dem Wörterbuch, einmalig 551 MB. Worthinweise helfen bei Namen, garantieren aber keine richtige Erkennung."
+            return "Bewährt und schnell, von OpenAI."
+        case .cohere:
+            return "Neu, von Cohere. Braucht beim Diktieren kurz mehr Arbeitsspeicher."
         }
+    }
+
+    /// Always the same three slots, so the engines can be compared at a
+    /// glance: accuracy, word list, download size. Accuracy comes from
+    /// German read-speech benchmarks, not from real dictations.
+    public var traits: [String] {
+        switch self {
+        case .apple:
+            return ["Im Test etwas ungenauer", "Wörterbuch korrigiert danach", downloadSize ?? "Ohne Download"]
+        case .parakeet:
+            return ["Genau", "Wörterbuch korrigiert danach", downloadSize ?? ""]
+        case .whisperTurbo:
+            return ["Genau", "Wörterbuch hilft beim Zuhören", downloadSize ?? ""]
+        case .cohere:
+            return ["Im Test am genauesten", "Wörterbuch hilft beim Zuhören", downloadSize ?? ""]
+        }
+    }
+
+    /// One-time download, nil when macOS provides the engine.
+    public var downloadSize: String? {
+        switch self {
+        case .apple:
+            return nil
+        case .parakeet:
+            return "670 MB"
+        case .whisperTurbo:
+            return "551 MB"
+        case .cohere:
+            return "1,5 GB"
+        }
+    }
+
+    /// Title in the menu bar's engine submenu. Says when choosing it would
+    /// start a download, so nobody pulls 1.5 GB by accident.
+    public func menuTitle(installed: Bool) -> String {
+        guard !installed else { return shortTitle }
+        guard let downloadSize else { return "\(shortTitle) – Sprachpaket laden" }
+        return "\(shortTitle) – Download \(downloadSize)"
     }
 
     /// Files that must be present locally before this engine can run.
@@ -115,11 +163,15 @@ public enum RecognitionEngine: String, CaseIterable, Sendable {
             return [ModelCatalog.parakeetV3]
         case .whisperTurbo:
             return [ModelCatalog.whisperTurbo, ModelCatalog.sileroVAD]
+        case .cohere:
+            return [ModelCatalog.cohereTranscribe2]
         }
     }
 
+    /// The engine receives the dictionary words while recognising, not only
+    /// as corrections afterwards.
     public var supportsCustomWordPrompt: Bool {
-        self == .whisperTurbo
+        self == .whisperTurbo || self == .cohere
     }
 
     public var requiresAppleSpeech: Bool {
@@ -170,5 +222,95 @@ public struct ParakeetInvocation: Sendable {
             "-of", outputPath,
             "-np"
         ]
+    }
+}
+
+/// Whether an engine can be used right now, as shown next to its name.
+public enum EngineAvailability: Equatable, Sendable {
+    case ready
+    case notInstalled
+    case preparing(Int?)
+    case failed(String)
+
+    public var statusText: String {
+        switch self {
+        case .ready:
+            return "Bereit"
+        case .notInstalled:
+            return "Noch nicht geladen"
+        case .preparing(nil):
+            return "Wird vorbereitet …"
+        case .preparing(let percentage?):
+            return "Lädt … \(percentage) %"
+        case .failed:
+            return "Fehler"
+        }
+    }
+}
+
+/// Arguments for CrispASR running Cohere Transcribe 2. No VAD: the model
+/// card measured a higher error rate behind Silero VAD. The language is
+/// fixed because short clips misdetect it.
+public struct CohereInvocation: Sendable {
+    /// CrispASR adds the boost to a hotword's first token and twice that to
+    /// the following ones. 2 (default) missed "ArtMotion" and "GrokBot" in
+    /// our test clips, 3 got both without extra false insertions.
+    public static let hotwordBoost = 3
+
+    public let modelPath: String
+    public let audioPath: String
+    public let outputPath: String
+    public let hotwords: [String]
+
+    public init(modelPath: String, audioPath: String, outputPath: String, hotwords: [String]) {
+        self.modelPath = modelPath
+        self.audioPath = audioPath
+        self.outputPath = outputPath
+        self.hotwords = hotwords
+    }
+
+    /// CrispASR splits the list at commas, so a comma inside an entry
+    /// becomes a space. Duplicates and empty entries are dropped.
+    public var hotwordList: String {
+        var seen = Set<String>()
+        return hotwords
+            .map { $0.replacingOccurrences(of: ",", with: " ") }
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            .joined(separator: ",")
+    }
+
+    public var arguments: [String] {
+        var arguments = [
+            "-m", modelPath,
+            "-f", audioPath,
+            "-l", "de",
+            "-otxt",
+            "-of", outputPath,
+            "-np"
+        ]
+        let list = hotwordList
+        if !list.isEmpty {
+            arguments += ["--hotwords", list, "--hotwords-boost", String(Self.hotwordBoost)]
+        }
+        return arguments
+    }
+}
+
+/// A silent 16 kHz mono 16-bit WAV, used to warm up an engine without
+/// recording anything.
+public enum SilentWAV {
+    public static func data(seconds: Int, sampleRate: Int = 16_000) -> Data {
+        let sampleBytes = seconds * sampleRate * 2
+        var data = Data()
+        func append(_ text: String) { data.append(contentsOf: Array(text.utf8)) }
+        func append32(_ value: Int) { withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) } }
+        func append16(_ value: Int) { withUnsafeBytes(of: UInt16(value).littleEndian) { data.append(contentsOf: $0) } }
+        append("RIFF"); append32(36 + sampleBytes); append("WAVE")
+        append("fmt "); append32(16); append16(1); append16(1)
+        append32(sampleRate); append32(sampleRate * 2); append16(2); append16(16)
+        append("data"); append32(sampleBytes)
+        data.append(Data(count: sampleBytes))
+        return data
     }
 }

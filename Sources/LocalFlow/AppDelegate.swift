@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var copyLatestMenuItem: NSMenuItem!
     private var updateMenuItem: NSMenuItem!
     private var historyMenu: NSMenu!
+    private var engineMenuItem: NSMenuItem!
+    private var engineMenu: NSMenu!
     private var pushToTalkState = PushToTalkState()
     private var doubleTap = DoubleTapDetector()
     private var selectedKey = PushToTalkKey.defaultKey
@@ -51,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isInstallingModel = false
     private var onboardingTestCompleted = false
     private var appleGermanInstalled = false
+    /// Download progress or failure per engine; absent means the installed
+    /// state on disk decides.
+    private var transientEngineStates: [RecognitionEngine: EngineAvailability] = [:]
     private var deferredStatusReset = DeferredReset()
     private var maximumDurationTask: Task<Void, Never>?
     private var currentActivity = LocalFlowActivity.ready(keyTitle: "")
@@ -150,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(handsFreeMenuItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Einstellungen öffnen", action: #selector(openSettings), keyEquivalent: "")
+        engineMenu = NSMenu(title: "Spracherkennung")
+        engineMenuItem = NSMenuItem(title: "Spracherkennung", action: nil, keyEquivalent: "")
+        engineMenuItem.submenu = engineMenu
+        menu.addItem(engineMenuItem)
         cleanupMenuItem = NSMenuItem(
             title: "Text mit Apple Intelligence bereinigen",
             action: #selector(toggleCleanupFromMenu),
@@ -184,6 +193,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         statusItem.menu = menu
         updateCleanupMenuItem()
+        refreshEngineMenu()
+    }
+
+    /// Switching engines from the menu bar keeps the focus in the current
+    /// app, which makes day-to-day comparisons quick.
+    private func refreshEngineMenu() {
+        guard let engineMenu else { return }
+        engineMenuItem.title = "Spracherkennung: \(selectedEngine.shortTitle)"
+        engineMenu.removeAllItems()
+        for engine in RecognitionEngine.available(appleSupported: AppleSpeechSupport.isSupported) {
+            let item = NSMenuItem(
+                title: engine.menuTitle(installed: isInstalled(engine)),
+                action: #selector(selectEngineFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = engine.rawValue
+            item.state = engine == selectedEngine ? .on : .off
+            engineMenu.addItem(item)
+        }
+    }
+
+    @objc private func selectEngineFromMenu(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let engine = RecognitionEngine(rawValue: rawValue),
+              engine != selectedEngine else { return }
+        settingsWindowController?.setSelectedEngine(engine)
+        changeEngine(to: engine)
     }
 
     private func updateCleanupMenuItem() {
@@ -199,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selectedKey: selectedKey,
             selectedEngine: selectedEngine,
             availableEngines: RecognitionEngine.available(appleSupported: AppleSpeechSupport.isSupported),
+            engineAvailability: Dictionary(uniqueKeysWithValues: RecognitionEngine.allCases.map { ($0, availability(of: $0)) }),
             selectedMicrophone: selectedMicrophone,
             dictionary: personalDictionary,
             replacementRules: replacementRulesText,
@@ -230,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onTestRecording: { [weak self] in self?.beginTestRecording() },
             onCopyLatestTranscript: { [weak self] in self?.copyLatestTranscript() },
             onCopyHistoryTranscript: { [weak self] transcript in self?.copyTranscriptToPasteboard(transcript) },
-            onRetryModelDownload: { [weak self] in Task { await self?.prepareSelectedEngineIfNeeded() } },
+            onRetryEngine: { [weak self] engine in self?.retryEngine(engine) },
             onCheckForUpdates: { [weak self] in Task { await self?.checkForUpdates(showCurrentResult: true) } }
         )
         settingsWindowController = SettingsWindowController(state: state, callbacks: callbacks)
@@ -271,10 +309,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var isEngineReady: Bool {
-        if selectedEngine.requiresAppleSpeech {
-            return appleGermanInstalled
+        isInstalled(selectedEngine)
+    }
+
+    private func isInstalled(_ engine: RecognitionEngine) -> Bool {
+        engine.requiresAppleSpeech ? appleGermanInstalled : ModelInstaller.hasLocalFiles(for: engine)
+    }
+
+    private func availability(of engine: RecognitionEngine) -> EngineAvailability {
+        transientEngineStates[engine] ?? (isInstalled(engine) ? .ready : .notInstalled)
+    }
+
+    private func setTransientState(_ state: EngineAvailability?, for engine: RecognitionEngine) {
+        transientEngineStates[engine] = state
+        settingsWindowController?.setEngineAvailability(availability(of: engine), for: engine)
+        refreshEngineMenu()
+    }
+
+    private func refreshEngineAvailability() {
+        for engine in RecognitionEngine.allCases {
+            settingsWindowController?.setEngineAvailability(availability(of: engine), for: engine)
         }
-        return ModelInstaller.hasLocalFiles(for: selectedEngine)
+        refreshEngineMenu()
     }
 
     private func currentOnboardingProgress() -> OnboardingProgress {
@@ -309,10 +365,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func changeEngine(to engine: RecognitionEngine) {
         selectedEngine = engine
         defaults.set(engine.rawValue, forKey: Keys.recognitionEngine)
-        settingsWindowController?.setModelDownloadProgress(nil)
+        refreshEngineMenu()
         refreshOnboarding()
         showReadyIfIdle()
         Task { await prepareSelectedEngineIfNeeded() }
+    }
+
+    /// "Erneut versuchen" on a card: choose that engine if needed and load it.
+    private func retryEngine(_ engine: RecognitionEngine) {
+        if engine != selectedEngine {
+            settingsWindowController?.setSelectedEngine(engine)
+            changeEngine(to: engine)
+        } else {
+            Task { await prepareSelectedEngineIfNeeded() }
+        }
     }
 
     private func changeMicrophone(to microphone: MicrophoneSelection) {
@@ -629,6 +695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard AppleSpeechSupport.isSupported else { return }
         appleGermanInstalled = await AppleSpeechSupport.isGermanInstalled()
         refreshOnboarding()
+        refreshEngineAvailability()
     }
 
     private func prepareSelectedEngineIfNeeded() async {
@@ -636,11 +703,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if engine.requiresAppleSpeech {
             await refreshAppleSpeechState()
             if appleGermanInstalled {
-                settingsWindowController?.setEngineDetail(engine.detail)
+                setTransientState(nil, for: engine)
                 return
             }
         } else if ModelInstaller.hasLocalFiles(for: engine) {
-            settingsWindowController?.setEngineDetail(engine.detail)
+            setTransientState(nil, for: engine)
+            if engine == .cohere { CohereEngine.warmUp() }
             return
         }
 
@@ -653,15 +721,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let progressHandler: @Sendable (ModelDownloadProgress) -> Void = { [weak self] progress in
             Task { @MainActor in
-                self?.settingsWindowController?.setModelDownloadProgress(progress)
-                self?.onboardingWindowController?.setModelProgress(progress)
-                self?.setActivity(.downloadingModel(progress.percentage))
+                guard let self else { return }
+                // A late progress event must not overwrite the final state.
+                if case .preparing = self.transientEngineStates[engine] {
+                    self.setTransientState(.preparing(progress.percentage), for: engine)
+                }
+                self.onboardingWindowController?.setModelProgress(progress)
+                self.setActivity(.downloadingModel(progress.percentage))
             }
         }
 
-        settingsWindowController?.setModelDownloadProgress(
-            ModelDownloadProgress(receivedBytes: 0, totalBytes: nil)
-        )
+        setTransientState(.preparing(nil), for: engine)
         onboardingWindowController?.setModelProgress(
             ModelDownloadProgress(receivedBytes: 0, totalBytes: nil)
         )
@@ -669,27 +739,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         do {
             if engine.requiresAppleSpeech {
-                settingsWindowController?.setEngineDetail("Apple lädt das deutsche Sprachpaket einmalig.")
                 try await AppleSpeechSupport.installGerman(progress: progressHandler)
                 appleGermanInstalled = await AppleSpeechSupport.isGermanInstalled()
                 guard appleGermanInstalled else { throw LocalFlowError.appleSpeechUnavailable }
             } else {
                 for file in ModelInstaller.missingFiles(for: engine) {
-                    settingsWindowController?.setEngineDetail(
-                        "Einmaliger Download: \(file.fileName) (\(file.sizeDescription))"
-                    )
                     try await ModelInstaller.install(file, progress: progressHandler)
                 }
             }
-            settingsWindowController?.setModelDownloadProgress(nil)
-            settingsWindowController?.setEngineDetail(engine.detail)
+            setTransientState(nil, for: engine)
             refreshOnboarding()
+            if engine == .cohere { CohereEngine.warmUp() }
             setActivity(.success("\(engine.shortTitle) ist bereit"))
             resetStatusSoon()
         } catch {
-            settingsWindowController?.setModelDownloadFailed()
+            setTransientState(.failed(error.localizedDescription), for: engine)
             onboardingWindowController?.setModelDownloadFailed()
-            settingsWindowController?.setEngineDetail(error.localizedDescription)
             show(error)
         }
 

@@ -21,21 +21,22 @@ enum EngineFactory {
             return ParakeetEngine()
         case .whisperTurbo:
             return WhisperEngine()
+        case .cohere:
+            return CohereEngine()
         }
     }
 }
 
-/// Locates the bundled whisper.cpp runtime and runs its command-line tools.
+/// Locates the bundled command-line runtimes and runs them: whisper.cpp in
+/// `whisper/bin`, CrispASR (own, statically linked ggml) in `crispasr`.
 enum EngineRuntime {
-    private static var bundledRuntimeDirectory: URL? {
-        Bundle.main.resourceURL?.appendingPathComponent("whisper", isDirectory: true)
-    }
-
     static func executable(named name: String) throws -> URL {
-        let bundled = bundledRuntimeDirectory?
-            .appendingPathComponent("bin", isDirectory: true)
-            .appendingPathComponent(name)
-        let candidates = [bundled, URL(fileURLWithPath: "/opt/homebrew/bin/\(name)")]
+        let resources = Bundle.main.resourceURL
+        let bundled = [
+            resources?.appendingPathComponent("whisper/bin/\(name)"),
+            resources?.appendingPathComponent("crispasr/\(name)")
+        ]
+        let candidates = bundled + [URL(fileURLWithPath: "/opt/homebrew/bin/\(name)")]
         for candidate in candidates.compactMap({ $0 })
         where FileManager.default.isExecutableFile(atPath: candidate.path) {
             return candidate

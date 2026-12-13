@@ -4,8 +4,8 @@ import Testing
 @Test func prefersAppleWhenSupportedAndParakeetOtherwise() {
     #expect(RecognitionEngine.defaultEngine(appleSupported: true) == .apple)
     #expect(RecognitionEngine.defaultEngine(appleSupported: false) == .parakeet)
-    #expect(RecognitionEngine.available(appleSupported: false) == [.parakeet, .whisperTurbo])
-    #expect(RecognitionEngine.available(appleSupported: true) == [.apple, .parakeet, .whisperTurbo])
+    #expect(RecognitionEngine.available(appleSupported: false) == [.parakeet, .whisperTurbo, .cohere])
+    #expect(RecognitionEngine.available(appleSupported: true) == [.apple, .parakeet, .whisperTurbo, .cohere])
 }
 
 @Test func restoresSavedEngineAndMigratesLegacyWhisperSetting() {

@@ -19,3 +19,9 @@ import Testing
     #expect(result.status == 7)
     #expect(result.standardError == "Diagnose")
 }
+
+@Test func givesToolsAnEmptyStandardInput() throws {
+    // `cat` ends at once on end-of-file; with an inherited terminal it would wait.
+    let result = try LocalProcess.run(URL(fileURLWithPath: "/bin/cat"), arguments: [])
+    #expect(result.status == 0)
+}

@@ -16,6 +16,9 @@ public enum LocalProcess {
         process.executableURL = executable
         process.arguments = arguments
         process.environment = ProcessInfo.processInfo.environment
+        // A tool that asks a question (CrispASR offers model downloads) must
+        // read end-of-file instead of waiting for an answer nobody can give.
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errors
         try process.run()

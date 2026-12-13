@@ -33,8 +33,8 @@ final class DictionaryView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
 
     func setEngine(_ engine: RecognitionEngine) {
         engineHint.stringValue = engine.supportsCustomWordPrompt
-            ? "Whisper erhält deine Wörter als Erkennungshilfe. Gespeicherte Fehlvarianten werden zusätzlich korrigiert."
-            : "\(engine.shortTitle): Fehlvarianten werden nach dem Erkennen korrigiert. Ein Wort allein legt die Schreibweise fest, trainiert die Erkennung aber nicht."
+            ? "\(engine.shortTitle) kennt deine Wörter schon beim Zuhören. Gespeicherte Fehlvarianten werden danach zusätzlich korrigiert."
+            : "\(engine.shortTitle) korrigiert gespeicherte Fehlvarianten nach dem Erkennen. Ein Wort ohne Fehlvariante legt nur die Schreibweise fest."
     }
 
     private func configure() {
@@ -265,7 +265,7 @@ final class DictionaryView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         let heard = NSTextField(string: entry.heard)
         heard.placeholderString = "z. B. Grok Bot (optional)"
         heard.setAccessibilityLabel("Wird falsch erkannt als")
-        let hint = NSTextField(wrappingLabelWithString: "Ohne Fehlvariante wird nur die Schreibweise festgelegt. Whisper erhält das Wort zusätzlich als Erkennungshilfe.")
+        let hint = NSTextField(wrappingLabelWithString: "Ohne Fehlvariante wird nur die Schreibweise festgelegt. Whisper Turbo und Cohere kennen das Wort zusätzlich schon beim Zuhören.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         let form = NSStackView(views: [NSTextField(labelWithString: "Gewünschte Schreibweise"), word, NSTextField(labelWithString: "Wird falsch erkannt als · optional"), heard, hint])

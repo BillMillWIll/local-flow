@@ -16,7 +16,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         var onTestRecording: () -> Void
         var onCopyLatestTranscript: () -> Void
         var onCopyHistoryTranscript: (String) -> Void
-        var onRetryModelDownload: () -> Void
+        var onRetryEngine: (RecognitionEngine) -> Void
         var onCheckForUpdates: () -> Void
     }
 
@@ -24,6 +24,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         var selectedKey: PushToTalkKey
         var selectedEngine: RecognitionEngine
         var availableEngines: [RecognitionEngine]
+        var engineAvailability: [RecognitionEngine: EngineAvailability]
         var selectedMicrophone: MicrophoneSelection
         var dictionary: PersonalDictionary
         var replacementRules: String
@@ -35,8 +36,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     private let keyValueLabel = NSTextField(labelWithString: "")
     private let learnKeyButton = NSButton()
-    private let enginePopup = NSPopUpButton()
-    private let engineDetailLabel = NSTextField(wrappingLabelWithString: "")
+    private var engineChoice: EngineChoiceView?
     private let microphonePopup = NSPopUpButton()
     private let testButton = NSButton()
     private let copyLatestButton = NSButton()
@@ -45,8 +45,6 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private let statusSymbol = NSImageView()
     private let statusTitleLabel = NSTextField(labelWithString: "")
     private let statusDetailLabel = NSTextField(labelWithString: "")
-    private let downloadProgress = NSProgressIndicator()
-    private let retryDownloadButton = NSButton()
     private let updateButton = NSButton()
     private let microphonePermissionSymbol = NSImageView()
     private let microphonePermissionLabel = NSTextField(labelWithString: "Mikrofon")
@@ -125,15 +123,12 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     }
 
     func setSelectedEngine(_ engine: RecognitionEngine) {
-        if let index = availableEngines.firstIndex(of: engine) {
-            enginePopup.selectItem(at: index)
-        }
-        engineDetailLabel.stringValue = engine.detail
+        engineChoice?.setSelected(engine)
         dictionaryView?.setEngine(engine)
     }
 
-    func setEngineDetail(_ text: String) {
-        engineDetailLabel.stringValue = text
+    func setEngineAvailability(_ availability: EngineAvailability, for engine: RecognitionEngine) {
+        engineChoice?.setAvailability(availability, for: engine)
     }
 
     func setCleanupEnabled(_ enabled: Bool) {
@@ -173,31 +168,6 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     func setTestRecordingEnabled(_ enabled: Bool) {
         testButton.isEnabled = enabled
-    }
-
-    func setModelDownloadProgress(_ progress: ModelDownloadProgress?) {
-        guard let progress else {
-            downloadProgress.stopAnimation(nil)
-            downloadProgress.isHidden = true
-            retryDownloadButton.isHidden = true
-            return
-        }
-
-        downloadProgress.isHidden = false
-        retryDownloadButton.isHidden = true
-        if let percentage = progress.percentage {
-            downloadProgress.isIndeterminate = false
-            downloadProgress.doubleValue = Double(percentage)
-        } else {
-            downloadProgress.isIndeterminate = true
-            downloadProgress.startAnimation(nil)
-        }
-    }
-
-    func setModelDownloadFailed() {
-        downloadProgress.stopAnimation(nil)
-        downloadProgress.isHidden = true
-        retryDownloadButton.isHidden = false
     }
 
     func setUpdateAvailable(version: String, url: URL) {
@@ -353,12 +323,14 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         microphonePopup.action = #selector(microphoneSelectionChanged)
         refreshMicrophones(selected: state.selectedMicrophone)
 
-        enginePopup.addItems(withTitles: availableEngines.map(\.title))
-        enginePopup.target = self
-        enginePopup.action = #selector(engineSelectionChanged)
-        setSelectedEngine(state.selectedEngine)
-        engineDetailLabel.font = .systemFont(ofSize: 11)
-        engineDetailLabel.textColor = .secondaryLabelColor
+        let engineChoice = EngineChoiceView(
+            engines: availableEngines,
+            selected: state.selectedEngine,
+            availability: state.engineAvailability,
+            onSelect: { [weak self] engine in self?.engineSelectionChanged(to: engine) },
+            onRetry: { [weak self] engine in self?.callbacks.onRetryEngine(engine) }
+        )
+        self.engineChoice = engineChoice
 
         testButton.title = "Aufnahme testen"
         testButton.target = self
@@ -371,18 +343,6 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         resultLabel.textColor = .secondaryLabelColor
         resultLabel.maximumNumberOfLines = 4
         resultLabel.preferredMaxLayoutWidth = 340
-
-        downloadProgress.minValue = 0
-        downloadProgress.maxValue = 100
-        downloadProgress.controlSize = .small
-        downloadProgress.style = .bar
-        downloadProgress.isHidden = true
-
-        retryDownloadButton.title = "Download erneut versuchen"
-        retryDownloadButton.target = self
-        retryDownloadButton.action = #selector(retryModelDownload)
-        retryDownloadButton.bezelStyle = .rounded
-        retryDownloadButton.isHidden = true
 
         microphonePermissionButton.title = "Öffnen"
         microphonePermissionButton.target = self
@@ -411,10 +371,9 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             settingRow(label: "Sprechtaste", control: keyRow),
             indented(keyHint),
             settingRow(label: "Mikrofon", control: microphonePopup),
-            settingRow(label: "Spracherkennung", control: enginePopup),
-            indented(engineDetailLabel),
-            downloadProgress,
-            retryDownloadButton,
+            divider(),
+            sectionLabel("SPRACHERKENNUNG"),
+            engineChoice,
             divider(),
             sectionLabel("TEST"),
             testRow,
@@ -424,10 +383,9 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         ])
         NSLayoutConstraint.activate([
             keyValueLabel.widthAnchor.constraint(equalToConstant: 250),
-            enginePopup.widthAnchor.constraint(equalToConstant: 360),
             microphonePopup.widthAnchor.constraint(equalToConstant: 360),
             resultLabel.widthAnchor.constraint(equalToConstant: 340),
-            downloadProgress.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            engineChoice.widthAnchor.constraint(equalTo: stack.widthAnchor),
             testRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             permissionsSection.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
@@ -656,10 +614,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     // MARK: - Actions
 
-    @objc private func engineSelectionChanged() {
-        guard availableEngines.indices.contains(enginePopup.indexOfSelectedItem) else { return }
-        let engine = availableEngines[enginePopup.indexOfSelectedItem]
-        engineDetailLabel.stringValue = engine.detail
+    private func engineSelectionChanged(to engine: RecognitionEngine) {
         dictionaryView?.setEngine(engine)
         callbacks.onEngineChanged(engine)
         setStatus("Erkennung gespeichert: \(engine.shortTitle)")
@@ -726,10 +681,6 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     @objc private func copyTranscriptFromHistoryButton(_ sender: NSMenuItem) {
         guard let transcript = sender.representedObject as? String else { return }
         callbacks.onCopyHistoryTranscript(transcript)
-    }
-
-    @objc private func retryModelDownload() {
-        callbacks.onRetryModelDownload()
     }
 
     @objc private func checkForUpdates() {
