@@ -701,9 +701,13 @@ public enum TranscriptCleaner {
         "Untertitel(ung)? der Amara\\.org[\\p{L}\\- ]*",
         "Untertitel(ung)? von Stephanie Geiges",
         "Untertitel(ung)?\\s+(im Auftrag )?(des|der|von|durch)\\s+(ZDF|WDR|SWR|NDR|BR|MDR|ARD|ORF|SRF|3sat|arte|funk|Phoenix|KiKA)[\\p{L}]*(,?\\s*(19|20)\\d{2})?",
-        "Untertitel(ung)?\\s+(im Auftrag )?(des|der|von|durch)\\s+[\\p{L}\\-]+(\\s+[\\p{L}\\-]+){0,2},?\\s*(19|20)\\d{2}",
         "Copyright (WDR|ZDF|SWR|NDR|BR|MDR|ARD)\\s*\\d{4}"
     ]
+
+    /// Any "Untertitel von <Name>, <Jahr>": invented when it is all that was
+    /// recognised, but a real closing sentence after other text.
+    static let genericCreditPattern =
+        "Untertitel(ung)?\\s+(im Auftrag )?(des|der|von|durch)\\s+[\\p{L}\\-]+(\\s+[\\p{L}\\-]+){0,2},?\\s*(19|20)\\d{2}"
 
     /// Video outros Whisper invents for silence. People also say them
     /// ("Viele Grüße und bis zum nächsten Mal!"), so they are dropped only
@@ -734,7 +738,7 @@ public enum TranscriptCleaner {
                 if shortened == text { break }
                 text = shortened.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let anyHallucination = (creditPatterns + outroPatterns).joined(separator: "|")
+            let anyHallucination = (creditPatterns + [genericCreditPattern] + outroPatterns).joined(separator: "|")
             let onlyHallucinations = "^(?:\\s*(?:\(anyHallucination))[.!,]?)+\\s*$"
             if text.range(of: onlyHallucinations, options: [.regularExpression, .caseInsensitive]) != nil {
                 text = ""

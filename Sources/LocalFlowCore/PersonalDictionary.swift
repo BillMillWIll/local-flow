@@ -38,15 +38,19 @@ public struct PersonalDictionary: Codable, Equatable, Sendable {
         return next
     }
 
-    public func apply(to text: String) -> String {
+    /// `ordinaryWords` are lowercase forms that are also ordinary German
+    /// words ("klein", "essen"). A name like "Klein" must not turn "ein klein
+    /// wenig" into "ein Klein wenig", while "bilal" still becomes "Bilal".
+    public func apply(to text: String, ordinaryWords: Set<String> = []) -> String {
         let aliases = entries.filter { !$0.heard.isEmpty }.map {
             ReplacementRule(match: $0.heard, replacement: $0.word)
         }
-        // "Klein", "Schwarz" or "Essen" as names must not turn "ein klein
-        // wenig" into "ein Klein wenig"; spellings with inner capitals such
-        // as "ArtMotion" still fix every variant.
         let spelling = promptWords.map {
-            ReplacementRule(match: $0, replacement: $0, skipsLowercaseMatches: Self.isPlainCapitalized($0))
+            ReplacementRule(
+                match: $0,
+                replacement: $0,
+                skipsLowercaseMatches: Self.isPlainCapitalized($0) && ordinaryWords.contains($0.lowercased())
+            )
         }
         return ReplacementRules.apply(aliases + spelling, to: text)
     }

@@ -86,3 +86,11 @@ import Testing
     #expect(ReplacementRules.apply(rules, to: "Hallo Max Absatz wie geht es dir") == "Hallo Max\n\nwie geht es dir")
     #expect(ReplacementRules.apply(rules, to: "Erster Punkt. Neue Zeile. Zweiter Punkt.") == "Erster Punkt.\nZweiter Punkt.")
 }
+
+@Test func layoutCommandAfterANumberThatEndsASentence() {
+    let rules = ReplacementRules.parse(ReplacementRules.defaultText)
+    #expect(ReplacementRules.apply(rules, to: "Die Rechnungsnummer ist 4711. Absatz. Viele Grüße")
+        == "Die Rechnungsnummer ist 4711.\n\nViele Grüße")
+    #expect(ReplacementRules.apply(rules, to: "Das Treffen ist am 12.03. Absatz. Bis dann")
+        == "Das Treffen ist am 12.03.\n\nBis dann")
+}

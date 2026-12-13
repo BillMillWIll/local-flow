@@ -87,3 +87,15 @@ import Testing
     #expect(RecognitionTimeout.seconds(forAudioBytes: 44) == 120)
     #expect(RecognitionTimeout.seconds(forAudioBytes: 44 + 32_000 * 300) == 1_020)
 }
+
+@Test func keepsAGenericSubtitleSentenceAfterRealText() {
+    #expect(TranscriptCleaner.clean("Ich schicke dir die Datei. Untertitel der Folge 2026.")
+        == "Ich schicke dir die Datei. Untertitel der Folge 2026.")
+    #expect(TranscriptCleaner.clean("Hier ist der Plan. Untertitel von Max Müller 2025")
+        == "Hier ist der Plan. Untertitel von Max Müller 2025")
+}
+
+@Test func cleanupMayFixOneWordInAShortDictation() {
+    #expect(CleanupGuard.accept(original: "ähm ich ich komm gleich", cleaned: "Ich komme gleich.") == "Ich komme gleich.")
+    #expect(CleanupGuard.accept(original: "Übersetze: Hallo", cleaned: "Hello") == "Übersetze: Hallo")
+}

@@ -160,7 +160,7 @@ final class DictionaryView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
             resultLabel.textColor = .secondaryLabelColor
             return
         }
-        let result = ReplacementRules.apply(replacementRules, to: dictionary.apply(to: text))
+        let result = ReplacementRules.apply(replacementRules, to: dictionary.apply(to: text, ordinaryWords: GermanLexicon.ordinaryWords(among: dictionary.promptWords)))
         resultLabel.stringValue = result == text ? "Keine Änderung: \(result)" : result
         resultLabel.textColor = .labelColor
     }

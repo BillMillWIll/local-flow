@@ -504,10 +504,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// shortcut, not a dictation: the started recording is dropped quietly
     /// and the press does not count towards a double tap.
     private func pushToTalkChorded() {
-        chordedPress = true
         doubleTap.reset()
-        guard pushToTalkState.isRecording, !pushToTalkState.isHandsFree else { return }
-        cancelRecording(quietly: true)
+        if pushToTalkState.isRecording, !pushToTalkState.isHandsFree {
+            // After a second of holding it is a dictation; a stray key press
+            // must not discard it.
+            guard recorder.currentDuration < 1 else { return }
+            chordedPress = true
+            cancelRecording(quietly: true)
+            return
+        }
+        chordedPress = true
     }
 
     /// A download of another engine no longer blocks dictation with the
@@ -701,6 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let engine = EngineFactory.make(recognitionEngine)
         let targetApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let dictionary = personalDictionary
+        let ordinaryWords = GermanLexicon.ordinaryWords(among: dictionary.promptWords)
         let options = TranscriptionOptions(customWords: dictionary.promptWords)
         let rules = ReplacementRules.parse(replacementRulesText)
         let shouldClean = cleanupEnabled
@@ -709,7 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let result: Result<String, Error>
             do {
                 let raw = try await engine.transcribe(audioURL: audioURL, options: options)
-                var text = dictionary.apply(to: raw)
+                var text = dictionary.apply(to: raw, ordinaryWords: ordinaryWords)
                 if shouldClean, !text.isEmpty {
                     setActivity(.cleaning)
                     text = await TextCleanup.clean(text, protectedTerms: dictionary.promptWords, protectedCommands: rules.map(\.match))
@@ -737,19 +744,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AudioRecorder.discard(audioURL)
             return
         }
-        var keep = false
+        var failed = false
+        var silent = false
         if case .failure(let error) = result {
             if case .emptyTranscript? = error as? LocalFlowError {
-                keep = false
+                silent = true
             } else {
-                keep = true
+                failed = true
             }
+        }
+        if silent, audioURL != retryableRecording {
+            // A silent recording does not replace the dictation kept for a retry.
+            AudioRecorder.discard(audioURL)
+            return
         }
         if let previous = retryableRecording, previous != audioURL {
             AudioRecorder.discard(previous)
         }
         retryableRecording = nil
-        if keep {
+        if failed {
             retryableRecording = audioURL
         } else {
             AudioRecorder.discard(audioURL)

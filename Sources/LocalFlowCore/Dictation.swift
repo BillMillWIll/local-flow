@@ -119,7 +119,10 @@ extension ReplacementRules {
 
     static func isUsedAsWord(range: Range<String.Index>, in text: String) -> Bool {
         let before = text[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
-        if let last = before.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).last {
+        // After a full stop the command starts a new sentence: "Die Nummer ist
+        // 4711. Absatz." is a command, "Paragraf 5 Absatz 2" is not.
+        if let last = before.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).last,
+           !".!?:".contains(last.last ?? " ") {
             let word = last.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "().:;\"„“'"))
             if wordsBeforeContent.contains(word) || word.first?.isNumber == true {
                 return true
@@ -209,10 +212,11 @@ public enum CleanupGuard {
         let spoken = Set(words(in: original)).subtracting(fillerWords)
         let written = words(in: cleaned)
         guard !spoken.isEmpty, !written.isEmpty else { return true }
-        let kept = Double(spoken.filter(Set(written).contains).count) / Double(spoken.count)
-        let added = Double(written.filter { !spoken.contains($0) && !fillerWords.contains($0) }.count)
-            / Double(written.count)
-        return kept >= 0.7 && added <= 0.3
+        // 30 % of the words may change, at least one: "ich komm gleich"
+        // becomes "Ich komme gleich." in a short dictation.
+        let lost = spoken.filter { !Set(written).contains($0) }.count
+        let added = written.filter { !spoken.contains($0) && !fillerWords.contains($0) }.count
+        return lost <= max(1, spoken.count * 3 / 10) && added <= max(1, written.count * 3 / 10)
     }
 
     private static func words(in text: String) -> [String] {

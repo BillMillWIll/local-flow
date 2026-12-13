@@ -94,8 +94,15 @@ import Testing
         DictionaryEntry(word: "Klein"), DictionaryEntry(word: "Schwarz"), DictionaryEntry(word: "Essen"),
         DictionaryEntry(word: "ArtMotion")
     ])
-    #expect(dictionary.apply(to: "ein klein wenig zu schwarz gedacht, wir gehen essen")
+    let ordinary: Set<String> = ["klein", "schwarz", "essen"]
+    #expect(dictionary.apply(to: "ein klein wenig zu schwarz gedacht, wir gehen essen", ordinaryWords: ordinary)
         == "ein klein wenig zu schwarz gedacht, wir gehen essen")
-    #expect(dictionary.apply(to: "Frau KLEIN kommt nach Essen") == "Frau Klein kommt nach Essen")
-    #expect(dictionary.apply(to: "das artmotion Team") == "das ArtMotion Team")
+    #expect(dictionary.apply(to: "Frau KLEIN kommt nach Essen", ordinaryWords: ordinary) == "Frau Klein kommt nach Essen")
+    #expect(dictionary.apply(to: "das artmotion Team", ordinaryWords: ordinary) == "das ArtMotion Team")
+}
+
+@Test func namesThatAreNoOrdinaryWordsAreStillCapitalised() {
+    let dictionary = PersonalDictionary(entries: [DictionaryEntry(word: "Bilal"), DictionaryEntry(word: "Shopify")])
+    #expect(dictionary.apply(to: "hallo bilal, schau mal in shopify", ordinaryWords: ["klein"])
+        == "hallo Bilal, schau mal in Shopify")
 }

@@ -107,7 +107,7 @@ in `docs/agent/`.
 - `Sources/LocalFlow/SystemIntegration.swift`: sounds, login item
 - `Sources/LocalFlowCore/`: testable logic (engines, dictionary, gestures,
   state machine, cleaner, history)
-- `Tests/LocalFlowCoreTests/`: automated tests (115 as of 2.2.1)
+- `Tests/LocalFlowCoreTests/`: automated tests (119 as of 2.2.1)
 - `scripts/check-release.sh`: secret scan, tracked-file validation and tests
 - `scripts/build-app.sh`: portable application bundle
 - `scripts/build-dmg.sh`: final DMG and SHA-256 file
