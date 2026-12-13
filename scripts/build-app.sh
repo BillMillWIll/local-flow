@@ -34,6 +34,18 @@ if [[ -z "$WHISPER_PREFIX" || -z "$GGML_PREFIX" || -z "$LIBOMP_PREFIX" ]]; then
     exit 1
 fi
 
+# ggml trägt seine Hauptversion im Bibliotheksnamen (0.x: libggml.0.dylib,
+# 1.x: libggml.1.dylib). Der Name kommt deshalb aus dem installierten Paket;
+# Homebrew hob den GitHub-Runner am 13.12.2026 auf ggml 1.2.0.
+GGML_LIBS=( "$GGML_PREFIX"/lib/libggml.<->.dylib(N) )
+GGML_BASE_LIBS=( "$GGML_PREFIX"/lib/libggml-base.<->.dylib(N) )
+if [[ ${#GGML_LIBS} -ne 1 || ${#GGML_BASE_LIBS} -ne 1 ]]; then
+    echo "Abbruch: libggml/libggml-base unter $GGML_PREFIX/lib nicht eindeutig gefunden." >&2
+    exit 1
+fi
+GGML_LIB="${GGML_LIBS[1]:t}"
+GGML_BASE_LIB="${GGML_BASE_LIBS[1]:t}"
+
 cd "$ROOT_DIR"
 swift build -c release
 
@@ -77,8 +89,8 @@ if [[ ${#GGML_BACKENDS[@]} -eq 0 ]]; then
     echo "Abbruch: Keine ggml-Backends unter $GGML_PREFIX/libexec gefunden." >&2
     exit 1
 fi
-cp -L "$GGML_PREFIX/lib/libggml.0.dylib" "$WHISPER_LIB_DIR/libggml.0.dylib"
-cp -L "$GGML_PREFIX/lib/libggml-base.0.dylib" "$WHISPER_LIB_DIR/libggml-base.0.dylib"
+cp -L "$GGML_PREFIX/lib/$GGML_LIB" "$WHISPER_LIB_DIR/$GGML_LIB"
+cp -L "$GGML_PREFIX/lib/$GGML_BASE_LIB" "$WHISPER_LIB_DIR/$GGML_BASE_LIB"
 cp -L "$LIBOMP_PREFIX/lib/libomp.dylib" "$WHISPER_LIB_DIR/libomp.dylib"
 chmod u+w "$WHISPER_LIB_DIR/"*.dylib "$WHISPER_BIN_DIR/"*.so
 cp "$WHISPER_PREFIX/LICENSE" "$LICENSES_DIR/whisper.cpp-LICENSE.txt"
@@ -120,22 +132,22 @@ chmod 755 "$WHISPER_BIN_DIR/whisper-cli" "$WHISPER_BIN_DIR/parakeet-cli"
 
 for tool in whisper-cli parakeet-cli; do
     install_name_tool \
-        -change "$GGML_PREFIX/lib/libggml.0.dylib" "@rpath/libggml.0.dylib" \
-        -change "$GGML_PREFIX/lib/libggml-base.0.dylib" "@rpath/libggml-base.0.dylib" \
+        -change "$GGML_PREFIX/lib/$GGML_LIB" "@rpath/$GGML_LIB" \
+        -change "$GGML_PREFIX/lib/$GGML_BASE_LIB" "@rpath/$GGML_BASE_LIB" \
         -change "$WHISPER_PREFIX/lib/libparakeet.1.dylib" "@rpath/libparakeet.1.dylib" \
         -change "$WHISPER_PREFIX/lib/libwhisper.1.dylib" "@rpath/libwhisper.1.dylib" \
         "$WHISPER_BIN_DIR/$tool"
 done
 install_name_tool \
     -id "@rpath/libparakeet.1.dylib" \
-    -change "$GGML_PREFIX/lib/libggml.0.dylib" "@rpath/libggml.0.dylib" \
-    -change "$GGML_PREFIX/lib/libggml-base.0.dylib" "@rpath/libggml-base.0.dylib" \
+    -change "$GGML_PREFIX/lib/$GGML_LIB" "@rpath/$GGML_LIB" \
+    -change "$GGML_PREFIX/lib/$GGML_BASE_LIB" "@rpath/$GGML_BASE_LIB" \
     "$WHISPER_LIB_DIR/libparakeet.1.dylib"
 for backend in "${GGML_BACKENDS[@]}"; do
     install_name_tool \
         -id "@rpath/$(basename "$backend")" \
-        -change "$GGML_PREFIX/lib/libggml.0.dylib" "@rpath/libggml.0.dylib" \
-        -change "$GGML_PREFIX/lib/libggml-base.0.dylib" "@rpath/libggml-base.0.dylib" \
+        -change "$GGML_PREFIX/lib/$GGML_LIB" "@rpath/$GGML_LIB" \
+        -change "$GGML_PREFIX/lib/$GGML_BASE_LIB" "@rpath/$GGML_BASE_LIB" \
         -change "$LIBOMP_PREFIX/lib/libomp.dylib" "@rpath/libomp.dylib" \
         "$backend"
     # Backends werden per dlopen geladen; ihre @rpath-Verweise auf libggml
@@ -143,16 +155,16 @@ for backend in "${GGML_BACKENDS[@]}"; do
 done
 install_name_tool \
     -id "@rpath/libwhisper.1.dylib" \
-    -change "$GGML_PREFIX/lib/libggml.0.dylib" "@rpath/libggml.0.dylib" \
-    -change "$GGML_PREFIX/lib/libggml-base.0.dylib" "@rpath/libggml-base.0.dylib" \
+    -change "$GGML_PREFIX/lib/$GGML_LIB" "@rpath/$GGML_LIB" \
+    -change "$GGML_PREFIX/lib/$GGML_BASE_LIB" "@rpath/$GGML_BASE_LIB" \
     "$WHISPER_LIB_DIR/libwhisper.1.dylib"
 install_name_tool \
-    -id "@rpath/libggml.0.dylib" \
-    "$WHISPER_LIB_DIR/libggml.0.dylib"
+    -id "@rpath/$GGML_LIB" \
+    "$WHISPER_LIB_DIR/$GGML_LIB"
 install_name_tool \
-    -id "@rpath/libggml-base.0.dylib" \
+    -id "@rpath/$GGML_BASE_LIB" \
     -change "$LIBOMP_PREFIX/lib/libomp.dylib" "@rpath/libomp.dylib" \
-    "$WHISPER_LIB_DIR/libggml-base.0.dylib"
+    "$WHISPER_LIB_DIR/$GGML_BASE_LIB"
 install_name_tool \
     -id "@rpath/libomp.dylib" \
     "$WHISPER_LIB_DIR/libomp.dylib"
@@ -201,7 +213,7 @@ sed -i '' \
 # Prozess). Der Pfad wird deshalb im Bundle auf einen nicht existierenden
 # Ordner umgeschrieben; ggml fällt dann auf den Programmordner zurück.
 GGML_BACKEND_DIR_COMPILED="$(cd "$GGML_PREFIX/libexec" && pwd -P)"
-python3 - "$WHISPER_LIB_DIR/libggml.0.dylib" "$GGML_BACKEND_DIR_COMPILED" <<'PY'
+python3 - "$WHISPER_LIB_DIR/$GGML_LIB" "$GGML_BACKEND_DIR_COMPILED" <<'PY'
 import sys
 path, compiled = sys.argv[1], sys.argv[2].encode()
 data = open(path, "rb").read()
@@ -216,8 +228,8 @@ open(path, "wb").write(data)
 PY
 
 codesign --force --sign - "$WHISPER_LIB_DIR/libomp.dylib"
-codesign --force --sign - "$WHISPER_LIB_DIR/libggml-base.0.dylib"
-codesign --force --sign - "$WHISPER_LIB_DIR/libggml.0.dylib"
+codesign --force --sign - "$WHISPER_LIB_DIR/$GGML_BASE_LIB"
+codesign --force --sign - "$WHISPER_LIB_DIR/$GGML_LIB"
 codesign --force --sign - "$WHISPER_LIB_DIR/libwhisper.1.dylib"
 codesign --force --sign - "$WHISPER_LIB_DIR/libparakeet.1.dylib"
 for backend in "${GGML_BACKENDS[@]}"; do
