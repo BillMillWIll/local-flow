@@ -5,7 +5,7 @@
 Prerequisites on the build Mac:
 
 ```bash
-brew install whisper-cpp libomp create-dmg
+brew install cmake ripgrep create-dmg
 ```
 
 The build also needs Xcode 26 (macOS 26 SDK) because the Apple engine and the
@@ -13,7 +13,15 @@ clean-up step use the `Speech` and `FoundationModels` frameworks of macOS 26.
 The resulting app still runs on macOS 14 and 15 with the Parakeet, Whisper
 and Cohere engines.
 
-`scripts/build-app.sh` downloads the CrispASR runtime for Cohere
+`scripts/build-app.sh` builds `whisper-cli` and `parakeet-cli` from the
+pinned whisper.cpp source (version and SHA-256 in the script): statically,
+with Metal embedded and without OpenMP, for macOS 14. Homebrew's whisper.cpp
+bottles target only the newest macOS (minimum macOS 26) and would not start
+on macOS 14 or 15. The build stops if any bundled binary requires a newer
+macOS than 14.0 or links anything from Homebrew. The first build takes about
+30 seconds longer; later builds reuse `build/vendor`.
+
+It also downloads the CrispASR runtime for Cohere
 (`crispasr-macos-arm64.tar.gz`, version and SHA-256 pinned in the script)
 into `build/vendor` and stops if the checksum differs.
 
@@ -36,8 +44,8 @@ The DMG contains:
 - a link to the macOS Applications folder
 - a compact visual drag-to-Applications installation layout
 - a written four-step guide for manual first-launch approval
-- bundled `whisper-cli` and `parakeet-cli` runtime with all ggml backends,
-  the CrispASR runtime (`crispasr`, `libc2pa_c.dylib`) and third-party
+- bundled, statically linked `whisper-cli` and `parakeet-cli`, the CrispASR
+  runtime (`crispasr`, `libc2pa_c.dylib`) and third-party
   notices
 - the Local Flow app icon
 

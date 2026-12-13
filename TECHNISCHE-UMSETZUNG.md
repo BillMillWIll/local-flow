@@ -48,17 +48,17 @@ Local Flow.app/
 └── Contents/
     ├── MacOS/LocalFlow
     └── Resources/
-        ├── whisper/bin/whisper-cli
-        ├── whisper/bin/parakeet-cli
-        ├── whisper/bin/libggml-*.so (Metal-, CPU- und BLAS-Backends)
-        ├── whisper/lib/*.dylib      (libwhisper, libparakeet, libggml, libomp)
+        ├── whisper/bin/whisper-cli  (statisch, Metal eingebettet, macOS 14)
+        ├── whisper/bin/parakeet-cli (statisch, Metal eingebettet, macOS 14)
         ├── crispasr/crispasr        (Cohere; Suchpfad nur @loader_path)
         ├── crispasr/libc2pa_c.dylib (von CrispASR gelinkt, von Local Flow ungenutzt)
         └── licenses/
 ```
 
-Die dynamischen Bibliothekspfade werden beim Build auf relative `@rpath`
-Verweise umgestellt. Empfänger benötigen deshalb kein Homebrew.
+whisper.cpp wird beim Build aus der gepinnten Quelle statisch gebaut; die
+Programme brauchen nur Systembibliotheken. Der Build bricht ab, wenn eine
+Datei im Bundle ein neueres macOS als 14.0 verlangt oder etwas aus Homebrew
+lädt. Empfänger benötigen deshalb kein Homebrew.
 
 Die Modelle liegen bewusst nicht im App-Bundle. Beim ersten Start wird nur,
 was die gewählte Engine braucht, heruntergeladen, per SHA-256 geprüft und unter

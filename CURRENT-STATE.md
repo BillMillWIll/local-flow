@@ -38,13 +38,15 @@ in `docs/agent/`.
   same three traits per engine (accuracy, dictionary, download) and the
   state per engine; the menu bar has a `Spracherkennung` submenu for quick
   switching. Choosing an engine that is not loaded starts its download.
-- The app bundle includes `whisper-cli`, `parakeet-cli`, their libraries and
-  all ggml backends (`libggml-*.so`), plus `crispasr/crispasr` and
-  `crispasr/libc2pa_c.dylib` from the pinned CrispASR release (download and
-  SHA-256 check in `build-app.sh`; the CI build's absolute rpath is removed). ggml 0.20 searches Homebrew's
-  `libexec` first and then the tool's own folder, so the backends live next
-  to the tools in `whisper/bin`. The portable test verifies this with a
-  sandbox that hides `/opt/homebrew`.
+- Since 2.2.1 `build-app.sh` builds `whisper-cli` and `parakeet-cli` from
+  pinned whisper.cpp 1.9.6 source (SHA-256): statically, Metal embedded, no
+  OpenMP, `minos 14.0`. Homebrew's bottles only target the newest macOS
+  (`minos 26.0`) and did not start on macOS 14/15 (2.0.0–2.2.0 were affected).
+  The bundle also holds `crispasr/crispasr` and `crispasr/libc2pa_c.dylib`
+  from the pinned CrispASR release (the CI build's absolute rpath is
+  removed). The build stops if any bundled binary needs a newer macOS than
+  14.0 or links Homebrew; the portable test checks Metal start-up and real
+  inference in a sandbox that hides `/opt/homebrew`.
 - Every downloaded model is pinned to a Hugging Face revision and checked
   against a hard-coded SHA-256 checksum (`ModelCatalog` in
   `LocalFlowCore/Engines.swift`).
@@ -61,15 +63,19 @@ in `docs/agent/`.
   stdin is `/dev/null`, so no tool can wait for an answer.
   Both output channels previously could block on a full pipe.
 - Recording guards: recordings under 0.4 s are dropped as accidental taps,
-  recordings stop automatically after 5 minutes, `Esc` cancels.
+  recordings stop automatically after 5 minutes, `Esc` cancels (also the test
+  recording). Holding the push-to-talk key as part of a shortcut (another key
+  goes down) drops the recording quietly and does not count as a tap. A
+  recognition that fails keeps its audio for `Letzte Aufnahme erneut
+  erkennen` until the next successful dictation or quit; CLI tools are
+  stopped after 120 s plus three times the audio length.
+- Insertion goes only to the app that was in front when the dictation ended;
+  otherwise the text is left on the clipboard with a hint.
 - Push-to-talk gestures: hold; double tap for hands-free; a menu item can
   start and stop hands-free recording too (`PushToTalkState`,
   `DoubleTapDetector`).
 - The start sound plays before the recorder starts and the stop sound after
   it stops; otherwise the Apple engine transcribes the beep as a word.
-- libggml's compiled-in Homebrew backend path is neutralised in the bundle
-  (`build-app.sh`), because a Mac with Homebrew would otherwise load foreign
-  backends and crash in the VAD path.
 - Recording WAV and tool output files are deleted after each dictation.
 - The start sound plays before the recorder starts and the stop sound after
   it stops; otherwise the Apple engine transcribes the sound as a word.
@@ -100,7 +106,7 @@ in `docs/agent/`.
 - `Sources/LocalFlow/SystemIntegration.swift`: sounds, login item
 - `Sources/LocalFlowCore/`: testable logic (engines, dictionary, gestures,
   state machine, cleaner, history)
-- `Tests/LocalFlowCoreTests/`: automated tests (99 as of 2.2.0)
+- `Tests/LocalFlowCoreTests/`: automated tests (115 as of 2.2.1)
 - `scripts/check-release.sh`: secret scan, tracked-file validation and tests
 - `scripts/build-app.sh`: portable application bundle
 - `scripts/build-dmg.sh`: final DMG and SHA-256 file
@@ -111,6 +117,15 @@ in `docs/agent/`.
 - `AUDIT-2026-09.md`: measured engine comparison behind the 2.0 decisions
 
 ## Release State
+
+- 2.2.1 fixes 25 findings of a four-reviewer bug round (three Claude
+  subagents, Codex Astra), each verified by Claude before fixing; list,
+  evidence and deliberately open items in `AUDIT-2026-12.md`. Largest:
+  Whisper/Parakeet now start on macOS 14/15, a learned media key no longer
+  fires on "A", the push-to-talk key in shortcuts no longer records, real
+  sentences are no longer cut by the hallucination filter, and the clean-up
+  can no longer answer a dictated prompt. Not verified on a real macOS 14/15
+  machine (only `minos 14.0` of every binary).
 
 - 2.2.0 adds Cohere Transcribe 2 as fourth engine, the engine cards and the
   menu-bar engine switch. Defaults are unchanged (Apple on macOS 26, else
@@ -165,11 +180,9 @@ in `docs/agent/`.
 
 ## Next Sensible Steps
 
-0. Before the next release, upgrade the local Homebrew `whisper-cpp`/`ggml`
-   (2.2.0 was built with whisper.cpp 1.9.2 and ggml 0.20.0; the runner
-   already uses 1.9.6 and 1.2.0) and run the portable test with inference.
-   Compare Cohere and Whisper Turbo on the founder's real dictations before
-   any default change.
+0. Start the 2.2.1 DMG once on a Mac or VM with macOS 14 or 15 (Parakeet
+   and Whisper). Compare Cohere and Whisper Turbo on the founder's real
+   dictations before any default change.
 1. Confirm the Apple engine and the clean-up with real microphone speech on
    a second Mac.
 2. Add Developer ID signing and notarization if distribution expands.

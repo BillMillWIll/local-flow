@@ -2,13 +2,10 @@
 
 Local Flow distributes the following third-party runtime components:
 
-- `whisper.cpp` 1.9.2 (`whisper-cli`, `parakeet-cli`, `libwhisper`,
-  `libparakeet`), MIT License
-  <https://github.com/ggml-org/whisper.cpp>
-- `ggml` 0.20.0 including its Metal, CPU and BLAS backends, MIT License
-  <https://github.com/ggml-org/ggml>
-- LLVM OpenMP runtime (`libomp`), Apache License 2.0 with LLVM Exceptions
-  <https://openmp.llvm.org/>
+- `whisper.cpp` 1.9.6 (`whisper-cli`, `parakeet-cli`, statically linked),
+  MIT License <https://github.com/ggml-org/whisper.cpp>
+- `ggml` as bundled with whisper.cpp 1.9.6 (Metal, CPU and Accelerate BLAS),
+  MIT License <https://github.com/ggml-org/ggml>
 - CrispASR 0.8.59 (`crispasr`, with statically linked ggml), MIT License;
   its own third-party notices are copied into the bundle
   <https://github.com/CrispStrobe/CrispASR>

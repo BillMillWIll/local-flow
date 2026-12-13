@@ -93,8 +93,9 @@ swift test
 ./scripts/build-dmg.sh
 ```
 
-Release builds require Xcode 26 and Homebrew installations of `whisper-cpp`,
-`ggml`, and `libomp` on the build Mac. Users do not need Homebrew.
+Release builds require Xcode 26 and `cmake` on the build Mac; the script
+builds whisper.cpp from pinned source for macOS 14. Users do not need
+Homebrew.
 
 Read [CURRENT-STATE.md](CURRENT-STATE.md) before changing release behavior.
 Distribution details are in [DISTRIBUTION.md](DISTRIBUTION.md). Measured
