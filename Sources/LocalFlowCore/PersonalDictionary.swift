@@ -42,7 +42,12 @@ public struct PersonalDictionary: Codable, Equatable, Sendable {
         let aliases = entries.filter { !$0.heard.isEmpty }.map {
             ReplacementRule(match: $0.heard, replacement: $0.word)
         }
-        let spelling = promptWords.map { ReplacementRule(match: $0, replacement: $0) }
+        // "Klein", "Schwarz" or "Essen" as names must not turn "ein klein
+        // wenig" into "ein Klein wenig"; spellings with inner capitals such
+        // as "ArtMotion" still fix every variant.
+        let spelling = promptWords.map {
+            ReplacementRule(match: $0, replacement: $0, skipsLowercaseMatches: Self.isPlainCapitalized($0))
+        }
         return ReplacementRules.apply(aliases + spelling, to: text)
     }
 
@@ -68,6 +73,11 @@ public struct PersonalDictionary: Codable, Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    static func isPlainCapitalized(_ word: String) -> Bool {
+        guard let first = word.first, first.isUppercase else { return false }
+        return word.dropFirst().allSatisfy { !$0.isUppercase && !$0.isNumber }
     }
 
     private static func key(_ text: String) -> String {

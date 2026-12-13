@@ -23,7 +23,9 @@ enum ModelInstaller {
     }
 
     static func isInstalled(_ model: ModelFile) -> Bool {
-        FileManager.default.fileExists(atPath: modelURL(for: model).path)
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: modelURL(for: model).path),
+              let size = (attributes[.size] as? NSNumber)?.int64Value else { return false }
+        return model.isComplete(fileSize: size)
     }
 
     /// All local files of the engine are present. Apple's language asset is
@@ -72,6 +74,8 @@ enum ModelInstaller {
                 throw LocalFlowError.modelChecksumFailed
             }
 
+            // A cut-off or damaged file of the same name is replaced.
+            try? FileManager.default.removeItem(at: modelURL(for: model))
             try FileManager.default.moveItem(at: partialURL, to: modelURL(for: model))
         } catch let error as LocalFlowError {
             throw error
@@ -131,7 +135,9 @@ final class ModelDownloadTask: NSObject, URLSessionDownloadDelegate, @unchecked 
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForResource = 3_600
+            // 1,5 GB need more than an hour below about 3,5 Mbit/s; a stalled
+            // connection still ends through the per-request idle timeout.
+            configuration.timeoutIntervalForResource = 86_400
             let session = URLSession(
                 configuration: configuration,
                 delegate: self,

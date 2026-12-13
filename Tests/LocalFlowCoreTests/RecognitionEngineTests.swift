@@ -66,3 +66,10 @@ import Testing
     #expect(!plain.arguments.contains("--vad"))
     #expect(!plain.arguments.contains("--prompt"))
 }
+
+@Test func cutOffModelFilesDoNotCountAsInstalled() {
+    let cohere = ModelCatalog.cohereTranscribe2
+    #expect(cohere.isComplete(fileSize: 1_517_371_360))
+    #expect(!cohere.isComplete(fileSize: 900_000_000))
+    #expect(RecognitionEngine.allCases.flatMap(\.requiredFiles).allSatisfy { $0.byteCount != nil })
+}

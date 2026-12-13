@@ -4,10 +4,14 @@ import Foundation
 public struct ReplacementRule: Equatable, Sendable {
     public let match: String
     public let replacement: String
+    /// Leaves all-lowercase occurrences alone. Used for dictionary spellings
+    /// such as "Klein" or "Essen", whose lowercase forms are ordinary words.
+    public let skipsLowercaseMatches: Bool
 
-    public init(match: String, replacement: String) {
+    public init(match: String, replacement: String, skipsLowercaseMatches: Bool = false) {
         self.match = match
         self.replacement = replacement
+        self.skipsLowercaseMatches = skipsLowercaseMatches
     }
 }
 
@@ -72,7 +76,14 @@ public enum ReplacementRules {
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             guard let index = ordered.indices.first(where: { match.range(at: $0 + 1).location != NSNotFound }),
                   let range = Range(match.range, in: result) else { continue }
-            result.replaceSubrange(range, with: ordered[index].replacement)
+            let rule = ordered[index]
+            if rule.skipsLowercaseMatches, String(result[range]) == String(result[range]).lowercased() {
+                continue
+            }
+            if isLayoutCommand(rule.replacement), isUsedAsWord(range: range, in: result) {
+                continue
+            }
+            result.replaceSubrange(range, with: rule.replacement)
         }
 
         guard result.contains("\n") else { return result }
@@ -82,6 +93,40 @@ public enum ReplacementRules {
         return lines
             .joined(separator: "\n")
             .replacingOccurrences(of: "\n[.,;:]\\s*", with: "\n", options: .regularExpression)
+    }
+}
+
+extension ReplacementRules {
+    /// A rule that only inserts line breaks is a spoken layout command.
+    static func isLayoutCommand(_ replacement: String) -> Bool {
+        replacement.contains("\n") && replacement.allSatisfy { $0 == "\n" || $0 == " " || $0 == "\t" }
+    }
+
+    /// Words that, right before "Absatz" or "neue Zeile", show that the
+    /// phrase is part of the sentence: "Paragraf 5 Absatz 2", "füge eine neue
+    /// Zeile ein", "im zweiten Absatz".
+    static let wordsBeforeContent: Set<String> = [
+        "der", "die", "das", "den", "dem", "des",
+        "ein", "eine", "einer", "einen", "einem", "eines",
+        "dieser", "diese", "dieses", "diesen", "diesem",
+        "jeder", "jede", "jedes", "jeden", "jedem",
+        "kein", "keine", "keinen", "keinem", "welcher", "welche", "welchen",
+        "im", "am", "vom", "zum", "beim", "pro", "je",
+        "erste", "ersten", "zweite", "zweiten", "dritte", "dritten",
+        "letzte", "letzten", "nächste", "nächsten", "neue", "neuen", "leere", "leeren",
+        "§", "paragraf", "paragraph", "artikel", "art", "abs"
+    ]
+
+    static func isUsedAsWord(range: Range<String.Index>, in text: String) -> Bool {
+        let before = text[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+        if let last = before.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).last {
+            let word = last.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "().:;\"„“'"))
+            if wordsBeforeContent.contains(word) || word.first?.isNumber == true {
+                return true
+            }
+        }
+        let after = text[range.upperBound...].drop { $0 == " " || $0 == "\t" }
+        return after.first?.isNumber == true
     }
 }
 
@@ -147,6 +192,32 @@ public enum CleanupGuard {
         let originalCount = Double(original.count)
         let ratio = Double(trimmed.count) / originalCount
         guard (0.4...1.6).contains(ratio) else { return original }
+        guard keepsWording(original: original, cleaned: trimmed) else { return original }
         return trimmed
+    }
+
+    /// Words the clean-up is asked to remove; they do not count as lost.
+    static let fillerWords: Set<String> = [
+        "äh", "ähm", "öhm", "hm", "hmm", "also", "sozusagen", "quasi", "halt"
+    ]
+
+    /// A dictated prompt such as "Übersetze das ins Englische: …" or "Was ist
+    /// die Hauptstadt von Frankreich?" must be inserted, not answered. An
+    /// answer keeps the length but loses most of the dictated words or brings
+    /// in new ones, so both are measured.
+    static func keepsWording(original: String, cleaned: String) -> Bool {
+        let spoken = Set(words(in: original)).subtracting(fillerWords)
+        let written = words(in: cleaned)
+        guard !spoken.isEmpty, !written.isEmpty else { return true }
+        let kept = Double(spoken.filter(Set(written).contains).count) / Double(spoken.count)
+        let added = Double(written.filter { !spoken.contains($0) && !fillerWords.contains($0) }.count)
+            / Double(written.count)
+        return kept >= 0.7 && added <= 0.3
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.precomposedStringWithCanonicalMapping.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
     }
 }

@@ -50,3 +50,18 @@ import Testing
     #expect(key.rawValue == "learned:media:16:Play/Pause")
     #expect(PushToTalkKey(savedValue: key.rawValue) == key)
 }
+
+@Test func learnedMediaKeyNeverListensToTheAKey() {
+    let media = PushToTalkKey(savedValue: "learned:media:16:Play/Pause")
+    #expect(!media.usesKeyboardEvents)
+    #expect(PushToTalkKey.f8.usesKeyboardEvents)
+    #expect(PushToTalkKey.rightOption.usesKeyboardEvents)
+}
+
+@Test func onlyFunctionKeysCanBeLearned() {
+    #expect(PushToTalkKey.learnableKeyCodes.contains(100))
+    #expect(PushToTalkKey.learnableKeyCodes.contains(105))
+    #expect(!PushToTalkKey.learnableKeyCodes.contains(51))
+    #expect(!PushToTalkKey.learnableKeyCodes.contains(0))
+    #expect(!PushToTalkKey.learnableKeyCodes.contains(49))
+}

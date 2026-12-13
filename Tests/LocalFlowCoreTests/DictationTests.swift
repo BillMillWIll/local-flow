@@ -70,3 +70,19 @@ import Testing
     #expect(CleanupGuard.accept(original: original, cleaned: "„Ich schicke dir morgen die Shotlist für die neue Folge.“") == "Ich schicke dir morgen die Shotlist für die neue Folge.")
     #expect(CleanupGuard.accept(original: "\"Zitat\" bleibt", cleaned: "\"Zitat\" bleibt") == "\"Zitat\" bleibt")
 }
+
+@Test func layoutCommandsLeaveLegalReferencesAlone() {
+    let rules = ReplacementRules.parse(ReplacementRules.defaultText)
+    #expect(ReplacementRules.apply(rules, to: "Nach Paragraf 5 Absatz 2 BGB ist das unwirksam.")
+        == "Nach Paragraf 5 Absatz 2 BGB ist das unwirksam.")
+    #expect(ReplacementRules.apply(rules, to: "Gemäß § 312 Absatz 1 gilt das.") == "Gemäß § 312 Absatz 1 gilt das.")
+    #expect(ReplacementRules.apply(rules, to: "Füge in der Tabelle eine neue Zeile ein.")
+        == "Füge in der Tabelle eine neue Zeile ein.")
+    #expect(ReplacementRules.apply(rules, to: "Im zweiten Absatz fehlt ein Wort.") == "Im zweiten Absatz fehlt ein Wort.")
+}
+
+@Test func layoutCommandsStillWorkAsCommands() {
+    let rules = ReplacementRules.parse(ReplacementRules.defaultText)
+    #expect(ReplacementRules.apply(rules, to: "Hallo Max Absatz wie geht es dir") == "Hallo Max\n\nwie geht es dir")
+    #expect(ReplacementRules.apply(rules, to: "Erster Punkt. Neue Zeile. Zweiter Punkt.") == "Erster Punkt.\nZweiter Punkt.")
+}

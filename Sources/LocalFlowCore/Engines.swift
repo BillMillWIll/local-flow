@@ -6,12 +6,21 @@ public struct ModelFile: Equatable, Hashable, Sendable {
     public let downloadURL: URL
     public let sha256: String
     public let sizeDescription: String
+    /// Exact size of the verified file. A file of another size under the
+    /// same name (cut off, damaged) does not count as installed.
+    public let byteCount: Int64?
 
-    public init(fileName: String, downloadURL: URL, sha256: String, sizeDescription: String) {
+    public init(fileName: String, downloadURL: URL, sha256: String, sizeDescription: String, byteCount: Int64? = nil) {
         self.fileName = fileName
         self.downloadURL = downloadURL
         self.sha256 = sha256
         self.sizeDescription = sizeDescription
+        self.byteCount = byteCount
+    }
+
+    /// Cheap check on every start; the checksum is verified on download.
+    public func isComplete(fileSize: Int64) -> Bool {
+        byteCount.map { $0 == fileSize } ?? (fileSize > 0)
     }
 }
 
@@ -25,7 +34,8 @@ public enum ModelCatalog {
         fileName: WhisperModel.largeTurbo.fileName,
         downloadURL: WhisperModel.largeTurbo.downloadURL,
         sha256: WhisperModel.largeTurbo.sha256,
-        sizeDescription: "550 MB"
+        sizeDescription: "550 MB",
+        byteCount: 574_041_195
     )
 
     public static let parakeetV3 = ModelFile(
@@ -34,7 +44,8 @@ public enum ModelCatalog {
             string: "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/\(parakeetRevision)/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"
         )!,
         sha256: "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e",
-        sizeDescription: "670 MB"
+        sizeDescription: "670 MB",
+        byteCount: 668_757_119
     )
 
     public static let sileroVAD = ModelFile(
@@ -43,7 +54,8 @@ public enum ModelCatalog {
             string: "https://huggingface.co/ggml-org/whisper-vad/resolve/\(vadRevision)/ggml-silero-v5.1.2.bin"
         )!,
         sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf",
-        sizeDescription: "1 MB"
+        sizeDescription: "1 MB",
+        byteCount: 885_098
     )
 
     /// Cohere Transcribe 2 (2B, Apache 2.0) as Q5_K: same error rate as Q8_0
@@ -55,7 +67,8 @@ public enum ModelCatalog {
             string: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/\(cohereRevision)/cohere-transcribe-2-q5_k.gguf"
         )!,
         sha256: "f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41",
-        sizeDescription: "1,5 GB"
+        sizeDescription: "1,5 GB",
+        byteCount: 1_517_371_360
     )
 
     /// Names accepted by the `--download-model` diagnostic.

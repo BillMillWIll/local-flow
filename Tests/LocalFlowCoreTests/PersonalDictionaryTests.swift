@@ -88,3 +88,14 @@ import Testing
     let safe = CleanupGuard.accept(original: prepared, cleaned: "Grok Bot neue Zeile. Bis morgen.", protectedTerms: dictionary.promptWords)
     #expect(ReplacementRules.apply(ReplacementRules.parse(ReplacementRules.defaultText), to: safe) == "grokbot\nBis morgen")
 }
+
+@Test func plainNamesDoNotCapitaliseOrdinaryWords() {
+    let dictionary = PersonalDictionary(entries: [
+        DictionaryEntry(word: "Klein"), DictionaryEntry(word: "Schwarz"), DictionaryEntry(word: "Essen"),
+        DictionaryEntry(word: "ArtMotion")
+    ])
+    #expect(dictionary.apply(to: "ein klein wenig zu schwarz gedacht, wir gehen essen")
+        == "ein klein wenig zu schwarz gedacht, wir gehen essen")
+    #expect(dictionary.apply(to: "Frau KLEIN kommt nach Essen") == "Frau Klein kommt nach Essen")
+    #expect(dictionary.apply(to: "das artmotion Team") == "das ArtMotion Team")
+}

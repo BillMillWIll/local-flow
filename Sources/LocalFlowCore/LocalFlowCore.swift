@@ -601,6 +601,19 @@ public struct PushToTalkKey: Equatable, Hashable, Sendable {
         )
     }
 
+    /// A learned media key has no keyboard key code; its stored 0 is the
+    /// "A" key and must never start a recording.
+    public var usesKeyboardEvents: Bool {
+        !rawValue.hasPrefix("learned:media:")
+    }
+
+    /// Function keys F1 to F20. Other keys type text or delete it when held
+    /// as a push-to-talk key, because macOS still delivers them to the app.
+    public static let learnableKeyCodes: Set<UInt16> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+        105, 107, 113, 106, 64, 79, 80, 90
+    ]
+
     public static func learnedMedia(
         keyCode: Int,
         displayName: String
@@ -675,36 +688,68 @@ public enum TranscriptCleaner {
         "(Musik)"
     ]
 
-    /// Phrases Whisper invents for silence or very short audio. They come
-    /// from subtitle credits in its training data and never from the user.
-    static let hallucinationPatterns = [
+    /// Subtitle credits Whisper invents for silence. They come from its
+    /// training data and never from the user, but they only count as invented
+    /// when they stand as their own sentence at the very end: "Bitte prüf die
+    /// Untertitel der Folge 2026 vor dem Upload" is a real dictation.
+    static let creditPatterns = [
         "Untertitel(ung)? der Amara\\.org[\\p{L}\\- ]*",
         "Untertitel(ung)? von Stephanie Geiges",
         "Untertitel(ung)?\\s+(im Auftrag )?(des|der|von|durch)\\s+(ZDF|WDR|SWR|NDR|BR|MDR|ARD|ORF|SRF|3sat|arte|funk|Phoenix|KiKA)[\\p{L}]*(,?\\s*(19|20)\\d{2})?",
         "Untertitel(ung)?\\s+(im Auftrag )?(des|der|von|durch)\\s+[\\p{L}\\-]+(\\s+[\\p{L}\\-]+){0,2},?\\s*(19|20)\\d{2}",
-        "Copyright (WDR|ZDF|SWR|NDR|BR|MDR|ARD)\\s*\\d{4}",
-        "Vielen Dank f(ü|ue)rs? Zuschauen[.!]?",
-        "Bis zum n(ä|ae)chsten Mal[.!]?$"
+        "Copyright (WDR|ZDF|SWR|NDR|BR|MDR|ARD)\\s*\\d{4}"
     ]
 
-    public static func clean(_ transcript: String) -> String {
+    /// Video outros Whisper invents for silence. People also say them
+    /// ("Viele Grüße und bis zum nächsten Mal!"), so they are dropped only
+    /// when they are all that was recognised.
+    static let outroPatterns = [
+        "Vielen Dank f(ü|ue)rs? Zuschauen",
+        "Bis zum n(ä|ae)chsten Mal"
+    ]
+
+    /// Cleans a transcript. `removingWhisperHallucinations` is for Whisper
+    /// only; the other engines do not invent subtitle credits, and removing
+    /// them there could only delete real dictation.
+    public static func clean(_ transcript: String, removingWhisperHallucinations: Bool = true) -> String {
         let withoutNoise = noiseMarkers.reduce(transcript) { text, marker in
             text.replacingOccurrences(of: marker, with: " ")
         }
+        var text = normalizeWhitespace(withoutNoise)
 
-        let withoutHallucinations = hallucinationPatterns.reduce(withoutNoise) { text, pattern in
-            text.replacingOccurrences(
-                of: pattern,
-                with: " ",
-                options: [.regularExpression, .caseInsensitive]
-            )
+        if removingWhisperHallucinations {
+            let credits = creditPatterns.joined(separator: "|")
+            let trailingCredit = "(?:^|(?<=[.!?…])\\s+)(?:\(credits))[.!]?\\s*$"
+            while true {
+                let shortened = text.replacingOccurrences(
+                    of: trailingCredit,
+                    with: "",
+                    options: [.regularExpression, .caseInsensitive]
+                )
+                if shortened == text { break }
+                text = shortened.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let anyHallucination = (creditPatterns + outroPatterns).joined(separator: "|")
+            let onlyHallucinations = "^(?:\\s*(?:\(anyHallucination))[.!,]?)+\\s*$"
+            if text.range(of: onlyHallucinations, options: [.regularExpression, .caseInsensitive]) != nil {
+                text = ""
+            }
         }
 
-        return withoutHallucinations
-            .components(separatedBy: .whitespacesAndNewlines)
+        return text.replacingOccurrences(of: "^[\\s.,;:]+", with: "", options: .regularExpression)
+    }
+
+    /// Apple's recogniser returns the English word "you" for pure background
+    /// noise; nobody dictates a lone "you" into a German dictation app.
+    public static func isAppleNoiseArtifact(_ transcript: String) -> Bool {
+        transcript.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            .lowercased() == "you"
+    }
+
+    private static func normalizeWhitespace(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-            .replacingOccurrences(of: "^[\\s.,;:]+", with: "", options: .regularExpression)
     }
 }
 
