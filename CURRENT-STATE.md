@@ -126,7 +126,11 @@ in `docs/agent/`.
   fires on "A", the push-to-talk key in shortcuts no longer records, real
   sentences are no longer cut by the hallucination filter, and the clean-up
   can no longer answer a dictated prompt. Not verified on a real macOS 14/15
-  machine (only `minos 14.0` of every binary).
+  machine (only `minos 14.0` of every binary). Published and installed
+  locally; public DMG re-downloaded, identical to the local build and
+  verified. Fresh macOS-26 release check (first CI run with the self-built
+  whisper.cpp) passed:
+  https://github.com/BillMillWIll/local-flow/actions/runs/49102323288
 
 - 2.2.0 adds Cohere Transcribe 2 as fourth engine, the engine cards and the
   menu-bar engine switch. Defaults are unchanged (Apple on macOS 26, else
