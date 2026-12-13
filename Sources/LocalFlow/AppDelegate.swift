@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Download progress or failure per engine; absent means the installed
     /// state on disk decides.
     private var transientEngineStates: [RecognitionEngine: EngineAvailability] = [:]
+    private var recordingEngine: RecognitionEngine?
     private var deferredStatusReset = DeferredReset()
     private var maximumDurationTask: Task<Void, Never>?
     private var currentActivity = LocalFlowActivity.ready(keyTitle: "")
@@ -204,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engineMenu.removeAllItems()
         for engine in RecognitionEngine.available(appleSupported: AppleSpeechSupport.isSupported) {
             let item = NSMenuItem(
-                title: engine.menuTitle(installed: isInstalled(engine)),
+                title: engine.menuTitle(availability: availability(of: engine)),
                 action: #selector(selectEngineFromMenu(_:)),
                 keyEquivalent: ""
             )
@@ -434,16 +435,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        guard !isTestRecording, !isInstallingModel else { return }
-        guard isEngineReady else {
-            Task { await prepareSelectedEngineIfNeeded() }
-            return
-        }
+        guard canStartRecording() else { return }
         guard pushToTalkState.press() == .startRecording else { return }
         if isDoubleTap {
             pushToTalkState.enableHandsFree()
         }
         startRecording()
+    }
+
+    /// A download of another engine no longer blocks dictation with the
+    /// selected, ready one.
+    private func canStartRecording() -> Bool {
+        switch RecordingStart.decide(
+            isTestRecording: isTestRecording,
+            selectedEngineReady: isEngineReady,
+            downloadInProgress: isInstallingModel
+        ) {
+        case .start:
+            return true
+        case .prepareEngine:
+            Task { await prepareSelectedEngineIfNeeded() }
+            return false
+        case .ignore:
+            return false
+        }
     }
 
     private func pushToTalkReleased() {
@@ -453,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startRecording() {
+        recordingEngine = selectedEngine
         let handsFree = pushToTalkState.isHandsFree
         setActivity(handsFree ? .handsFreeRecording : .recording)
 
@@ -499,11 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        guard !isTestRecording, !isInstallingModel else { return }
-        guard isEngineReady else {
-            Task { await prepareSelectedEngineIfNeeded() }
-            return
-        }
+        guard canStartRecording() else { return }
         guard pushToTalkState.press() == .startRecording else { return }
         pushToTalkState.enableHandsFree()
         startRecording()
@@ -520,11 +532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func beginTestRecording() {
-        guard !isTestRecording, !isInstallingModel, pushToTalkState.isIdle else { return }
-        guard isEngineReady else {
-            Task { await prepareSelectedEngineIfNeeded() }
-            return
-        }
+        guard pushToTalkState.isIdle, canStartRecording() else { return }
+        recordingEngine = selectedEngine
         isTestRecording = true
         settingsWindowController?.setTestRecordingEnabled(false)
         settingsWindowController?.setTestResult("Testaufnahme läuft …")
@@ -566,7 +575,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             setActivity(.processing)
-            let engine = EngineFactory.make(selectedEngine)
+            // The engine chosen when recording began: switching in the menu
+            // during a hands-free recording must not lose the dictation.
+            let engine = EngineFactory.make(recordingEngine ?? selectedEngine)
+            recordingEngine = nil
             let dictionary = personalDictionary
             let options = TranscriptionOptions(customWords: dictionary.promptWords)
             let rules = ReplacementRules.parse(replacementRulesText)
@@ -694,6 +706,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshAppleSpeechState() async {
         guard AppleSpeechSupport.isSupported else { return }
         appleGermanInstalled = await AppleSpeechSupport.isGermanInstalled()
+        if appleGermanInstalled, case .failed = transientEngineStates[.apple] {
+            // Installed meanwhile, for example through System Settings.
+            transientEngineStates[.apple] = nil
+        }
         refreshOnboarding()
         refreshEngineAvailability()
     }
@@ -708,7 +724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else if ModelInstaller.hasLocalFiles(for: engine) {
             setTransientState(nil, for: engine)
-            if engine == .cohere { CohereEngine.warmUp() }
+            if engine == .cohere { CohereEngine.warmUpOnce() }
             return
         }
 
@@ -749,7 +765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             setTransientState(nil, for: engine)
             refreshOnboarding()
-            if engine == .cohere { CohereEngine.warmUp() }
+            if engine == .cohere, selectedEngine == .cohere { CohereEngine.warmUpOnce() }
             setActivity(.success("\(engine.shortTitle) ist bereit"))
             resetStatusSoon()
         } catch {

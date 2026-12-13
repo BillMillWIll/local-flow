@@ -62,7 +62,7 @@ if otool -l "$CRISPASR_BINARY" | awk '/cmd LC_RPATH/ {getline; getline; print $2
     echo "Abbruch: crispasr enthält einen fremden Bibliothekssuchpfad." >&2
     exit 1
 fi
-if ! without_homebrew "$CRISPASR_BINARY" --version 2>&1 | grep -Fq "version       : 0.8.59"; then
+if ! without_homebrew "$CRISPASR_BINARY" --version 2>&1 | grep -Eq "version +: +0\.8\.59$"; then
     echo "Abbruch: Das gebündelte crispasr startet ohne Homebrew nicht." >&2
     exit 1
 fi

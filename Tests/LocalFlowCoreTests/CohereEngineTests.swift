@@ -72,12 +72,6 @@ import Testing
     #expect(RecognitionEngine.allCases.map(\.shortTitle) == ["Apple", "Parakeet", "Whisper Turbo", "Cohere"])
 }
 
-@Test func menuTitleMentionsTheDownloadOnlyWhenNeeded() {
-    #expect(RecognitionEngine.cohere.menuTitle(installed: true) == "Cohere")
-    #expect(RecognitionEngine.cohere.menuTitle(installed: false) == "Cohere – Download 1,5 GB")
-    #expect(RecognitionEngine.apple.menuTitle(installed: false) == "Apple – Sprachpaket laden")
-}
-
 @Test func statusTextsForEachAvailability() {
     #expect(EngineAvailability.ready.statusText == "Bereit")
     #expect(EngineAvailability.notInstalled.statusText == "Noch nicht geladen")
@@ -93,4 +87,28 @@ import Testing
     #expect(String(decoding: wav[8..<16], as: UTF8.self) == "WAVEfmt ")
     #expect(wav[24..<28].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) } == 16_000)
     #expect(wav.suffix(32_000).allSatisfy { $0 == 0 })
+}
+
+@Test func menuTitleFollowsTheEngineState() {
+    #expect(RecognitionEngine.cohere.menuTitle(availability: .ready) == "Cohere")
+    #expect(RecognitionEngine.cohere.menuTitle(availability: .notInstalled) == "Cohere – Download 1,5 GB")
+    #expect(RecognitionEngine.cohere.menuTitle(availability: .preparing(nil)) == "Cohere – wird geladen …")
+    #expect(RecognitionEngine.cohere.menuTitle(availability: .preparing(42)) == "Cohere – lädt 42 %")
+    #expect(RecognitionEngine.cohere.menuTitle(availability: .failed("x")) == "Cohere – Laden fehlgeschlagen")
+    #expect(RecognitionEngine.apple.menuTitle(availability: .notInstalled) == "Apple – Sprachpaket laden")
+}
+
+@Test func aDownloadOfAnotherEngineDoesNotBlockDictation() {
+    #expect(RecordingStart.decide(isTestRecording: false, selectedEngineReady: true, downloadInProgress: true) == .start)
+    #expect(RecordingStart.decide(isTestRecording: false, selectedEngineReady: false, downloadInProgress: false) == .prepareEngine)
+    #expect(RecordingStart.decide(isTestRecording: false, selectedEngineReady: false, downloadInProgress: true) == .ignore)
+    #expect(RecordingStart.decide(isTestRecording: true, selectedEngineReady: true, downloadInProgress: false) == .ignore)
+}
+
+@Test func limitsHotwordsAndStripsOptionLikeDashes() {
+    let many = (1...150).map { "Wort\($0)" }
+    let invocation = CohereInvocation(modelPath: "/m", audioPath: "/a", outputPath: "/o", hotwords: ["--verbose"] + many)
+    let words = invocation.hotwordList.split(separator: ",")
+    #expect(words.count == CohereInvocation.maximumHotwords)
+    #expect(words.first == "verbose")
 }

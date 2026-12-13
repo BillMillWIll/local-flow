@@ -36,7 +36,10 @@ enum EngineRuntime {
             resources?.appendingPathComponent("whisper/bin/\(name)"),
             resources?.appendingPathComponent("crispasr/\(name)")
         ]
-        let candidates = bundled + [URL(fileURLWithPath: "/opt/homebrew/bin/\(name)")]
+        // CrispASR is pinned by checksum in the build; a foreign Homebrew
+        // copy of it is never used.
+        let homebrew = name == "crispasr" ? [] : [URL(fileURLWithPath: "/opt/homebrew/bin/\(name)")]
+        let candidates = bundled + homebrew
         for candidate in candidates.compactMap({ $0 })
         where FileManager.default.isExecutableFile(atPath: candidate.path) {
             return candidate

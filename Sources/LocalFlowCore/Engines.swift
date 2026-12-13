@@ -147,11 +147,22 @@ public enum RecognitionEngine: String, CaseIterable, Sendable {
     }
 
     /// Title in the menu bar's engine submenu. Says when choosing it would
-    /// start a download, so nobody pulls 1.5 GB by accident.
-    public func menuTitle(installed: Bool) -> String {
-        guard !installed else { return shortTitle }
-        guard let downloadSize else { return "\(shortTitle) – Sprachpaket laden" }
-        return "\(shortTitle) – Download \(downloadSize)"
+    /// start a download, so nobody pulls 1.5 GB by accident, and shows a
+    /// running or failed download like the card does.
+    public func menuTitle(availability: EngineAvailability) -> String {
+        switch availability {
+        case .ready:
+            return shortTitle
+        case .notInstalled:
+            guard let downloadSize else { return "\(shortTitle) – Sprachpaket laden" }
+            return "\(shortTitle) – Download \(downloadSize)"
+        case .preparing(nil):
+            return "\(shortTitle) – wird geladen …"
+        case .preparing(let percentage?):
+            return "\(shortTitle) – lädt \(percentage) %"
+        case .failed:
+            return "\(shortTitle) – Laden fehlgeschlagen"
+        }
     }
 
     /// Files that must be present locally before this engine can run.
@@ -256,6 +267,9 @@ public struct CohereInvocation: Sendable {
     /// the following ones. 2 (default) missed "ArtMotion" and "GrokBot" in
     /// our test clips, 3 got both without extra false insertions.
     public static let hotwordBoost = 3
+    /// Every hotword is boosted; the setting was measured with up to 29
+    /// terms, so a very long dictionary is cut instead of biasing everything.
+    public static let maximumHotwords = 100
 
     public let modelPath: String
     public let audioPath: String
@@ -273,11 +287,13 @@ public struct CohereInvocation: Sendable {
     /// becomes a space. Duplicates and empty entries are dropped.
     public var hotwordList: String {
         var seen = Set<String>()
-        return hotwords
+        let words = hotwords
             .map { $0.replacingOccurrences(of: ",", with: " ") }
             .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            // The list is one argument; a leading dash must not look like an option.
+            .map { String($0.drop(while: { $0 == "-" })) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
-            .joined(separator: ",")
+        return words.prefix(Self.maximumHotwords).joined(separator: ",")
     }
 
     public var arguments: [String] {
@@ -312,5 +328,19 @@ public enum SilentWAV {
         append("data"); append32(sampleBytes)
         data.append(Data(count: sampleBytes))
         return data
+    }
+}
+
+/// Whether a push-to-talk press, the menu or a test may start recording.
+/// A download of another engine must not block dictation with a ready one.
+public enum RecordingStart: Equatable, Sendable {
+    case start
+    case prepareEngine
+    case ignore
+
+    public static func decide(isTestRecording: Bool, selectedEngineReady: Bool, downloadInProgress: Bool) -> RecordingStart {
+        guard !isTestRecording else { return .ignore }
+        if selectedEngineReady { return .start }
+        return downloadInProgress ? .ignore : .prepareEngine
     }
 }

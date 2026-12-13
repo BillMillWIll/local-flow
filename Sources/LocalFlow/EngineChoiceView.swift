@@ -77,7 +77,11 @@ final class EngineChoiceView: NSView {
     }
 
     private func choose(_ engine: RecognitionEngine) {
-        guard engine != selected else { return }
+        guard engine != selected else {
+            // Clicking the chosen card after a failed download retries it.
+            if case .failed = cards[engine]?.availability { onRetry(engine) }
+            return
+        }
         setSelected(engine)
         onSelect(engine)
     }
@@ -216,7 +220,9 @@ private final class EngineCard: NSView {
         retryButton.controlSize = .small
         retryButton.target = self
         retryButton.action = #selector(retryClicked)
-        retryButton.setAccessibilityLabel("Download für \(engine.shortTitle) erneut versuchen")
+        retryButton.setAccessibilityLabel(engine.downloadSize == nil
+            ? "Sprachpaket für \(engine.shortTitle) erneut laden"
+            : "Download für \(engine.shortTitle) erneut versuchen")
         errorRow.setViews([errorLabel, retryButton], in: .leading)
         errorRow.orientation = .horizontal
         errorRow.alignment = .centerY
