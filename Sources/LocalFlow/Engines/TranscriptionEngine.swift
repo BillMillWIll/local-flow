@@ -27,6 +27,31 @@ enum EngineFactory {
     }
 }
 
+/// The first run of a new whisper.cpp or CrispASR binary compiles its Metal
+/// shaders (about 7 s on an M1 Max, once per installed version); later runs,
+/// model loading included, take well under a second. One second of silence
+/// at launch moves that wait out of the first real dictation after an
+/// update. Once per engine and app run: the compiled shaders stay cached.
+@MainActor
+enum EngineWarmUp {
+    private static var warmedUp = Set<RecognitionEngine>()
+
+    static func once(for engine: RecognitionEngine) {
+        guard !engine.requiresAppleSpeech,
+              !warmedUp.contains(engine),
+              ModelInstaller.hasLocalFiles(for: engine) else { return }
+        warmedUp.insert(engine)
+        let recognizer = EngineFactory.make(engine)
+        Task.detached(priority: .utility) {
+            let silence = FileManager.default.temporaryDirectory
+                .appendingPathComponent("local-flow-warmup-\(UUID().uuidString).wav")
+            defer { try? FileManager.default.removeItem(at: silence) }
+            guard (try? SilentWAV.data(seconds: 1).write(to: silence)) != nil else { return }
+            _ = try? await recognizer.transcribe(audioURL: silence, options: TranscriptionOptions(customWords: []))
+        }
+    }
+}
+
 /// Locates the bundled command-line runtimes and runs them: whisper.cpp in
 /// `whisper/bin`, CrispASR (own, statically linked ggml) in `crispasr`.
 enum EngineRuntime {

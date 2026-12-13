@@ -33,7 +33,8 @@ in `docs/agent/`.
     per dictation like the other CLI engines: about 0.6 s for 7 s of speech
     on an M1 Max including model loading, 1.8 GB only while recognising.
     A one-second silent warm-up after download and at launch absorbs the
-    one-time Metal compilation (6.5 s) of a new binary.
+    one-time Metal compilation (6.5–7 s) of a new binary; since 2.2.1 this
+    applies to whichever command-line engine is selected (`EngineWarmUp`).
 - Engine choice: cards in the Sprechen tab (`EngineChoiceView`) with the
   same three traits per engine (accuracy, dictionary, download) and the
   state per engine; the menu bar has a `Spracherkennung` submenu for quick

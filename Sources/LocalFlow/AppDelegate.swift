@@ -893,7 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else if ModelInstaller.hasLocalFiles(for: engine) {
             setTransientState(nil, for: engine)
-            if engine == .cohere { CohereEngine.warmUpOnce() }
+            EngineWarmUp.once(for: engine)
             return
         }
 
@@ -934,7 +934,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             setTransientState(nil, for: engine)
             refreshOnboarding()
-            if engine == .cohere, selectedEngine == .cohere { CohereEngine.warmUpOnce() }
+            if selectedEngine == engine { EngineWarmUp.once(for: engine) }
             if setBackgroundActivity(.success("\(engine.shortTitle) ist bereit")) {
                 resetStatusSoon()
             }

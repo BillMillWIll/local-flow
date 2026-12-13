@@ -12,26 +12,6 @@ struct CohereEngine: TranscriptionEngine {
         }.value
     }
 
-    @MainActor private static var hasWarmedUp = false
-
-    /// The first run of a new CrispASR binary compiles its Metal shaders
-    /// (measured 6.5 s on an M1 Max); later runs, model loading included,
-    /// take about 0.6 s. One second of silence moves that wait out of the
-    /// first real dictation. Once per app run is enough: the compiled
-    /// shaders stay cached, so repeated engine switches start nothing.
-    @MainActor static func warmUpOnce() {
-        guard !hasWarmedUp else { return }
-        hasWarmedUp = true
-        Task.detached(priority: .utility) {
-            guard ModelInstaller.isInstalled(ModelCatalog.cohereTranscribe2) else { return }
-            let silence = FileManager.default.temporaryDirectory
-                .appendingPathComponent("local-flow-warmup-\(UUID().uuidString).wav")
-            defer { try? FileManager.default.removeItem(at: silence) }
-            guard (try? SilentWAV.data(seconds: 1).write(to: silence)) != nil else { return }
-            _ = try? transcribeSync(audioURL: silence, hotwords: [])
-        }
-    }
-
     private static func transcribeSync(audioURL: URL, hotwords: [String]) throws -> String {
         let executableURL = try EngineRuntime.executable(named: "crispasr")
         guard ModelInstaller.isInstalled(ModelCatalog.cohereTranscribe2) else {
