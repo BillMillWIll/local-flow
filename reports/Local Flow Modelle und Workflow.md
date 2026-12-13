@@ -4,6 +4,8 @@
 
 **Stand: 18.10.2026 · Local Flow 2.1.0 · M1 Max, 32 GB, macOS 26.6.2.**
 
+> **Nachtrag 13.12.2026:** Die Kandidatenwahl dieses Berichts ist überholt. Erster Herausforderer ist jetzt Cohere Transcribe 2 (2B), mit Wortliste über CrispASR; Qwen3-ASR und Granite 4.1 sind nachrangig. Die Maßnahmen und Priorität 4 (Vergleich mit echten Diktaten) gelten weiter. [Nachtrag](../research_notes/Local%20Flow%20Modelle%20und%20Workflow/modelle-2026-12-13.md)
+
 **Dass Local Flow bereits die beste lokale Spracherkennung verwendet, ist nicht belegt. Apple bleibt vorerst die sinnvolle Grundeinstellung; für GrokBot, Claude, Grok und ArtMotion sind Qwen3-ASR-1.7B und Granite Speech 4.1 die konkreten Herausforderer.** Beide unterstützen Kontext während der Erkennung, während das vorhandene Wörterbuch bekannte Fehlvarianten nachträglich ersetzt. Der nächste Umbau sollte zuerst Wartezeiten und Zustellung messbar machen, Bereinigung begrenzen und tatsächliche Korrekturen leichter ins Wörterbuch übernehmen. Ein größerer Modellwechsel folgt erst auf einen Vergleich derselben echten Sprachaufnahmen. Neue Modelle wurden für diese Recherche nicht lokal ausgeführt; geprüft wurden Primärquellen und die vorhandenen Engines mit vier synthetischen Sätzen und Stille.
 
 ## Der aktuelle Test zeigt Namensfehler, keinen Sieger

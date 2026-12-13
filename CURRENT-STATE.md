@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 18 October 2026
+Updated: 13 December 2026
 
 This is the first file to read in a new session before changing Local Flow.
 Repository-wide AI instructions and the mandatory release workflow are defined
@@ -152,3 +152,16 @@ Bereinigung, Empfängerprüfung und bestätigte Korrekturpaare umsetzen.
 Qwen3-ASR-1.7B und Granite Speech 4.1 erst mit denselben 20 echten Diktaten
 gegen die vorhandenen Engines prüfen; neue Modelle wurden noch nicht lokal
 gemessen. Apple-Streaming und Laufzeit-Updates sind getrennte Messversuche.
+
+## Nachtrag Modelle (13.12.2026)
+
+[Nachtrag](research_notes/Local%20Flow%20Modelle%20und%20Workflow/modelle-2026-12-13.md),
+von Claude und Codex (`gpt-6.3-astra`) unabhängig recherchiert und gegenseitig
+geprüft: **Cohere Transcribe 2 (2B, Apache 2.0, 07.12.2026)** ist das stärkste
+lokal lauffähige Modell für Deutsch (FLEURS de 3,31 % gegen 5,24 % für Parakeet
+v3 in derselben Messkette, Intervalle getrennt). Eine Wortliste dafür gibt es
+seit 09.12. über CrispASR. Es löst Qwen3-ASR und Granite 4.1 als ersten
+Herausforderer ab. Gegen Apple gibt es nur ein Indiz (Apple 7,6 % gegen Parakeet
+6,29 % in einer Einzelmessung). Noch nicht lokal gemessen; ein Standardwechsel
+erst nach dem Vergleich mit echten Diktaten. Offene Integrationsfrage: Das
+Modell muss vermutlich im Speicher bleiben.
