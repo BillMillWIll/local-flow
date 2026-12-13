@@ -116,7 +116,14 @@ in `docs/agent/`.
   menu-bar engine switch. Defaults are unchanged (Apple on macOS 26, else
   Parakeet). The UI concept came from Antigravity (Gemini 4 Neon) and was
   revised by Claude: no ranking between Whisper and Parakeet, because the
-  two German benchmarks disagree on it.
+  two German benchmarks disagree on it. Independent review in two rounds
+  (three flow bugs and one follow-up bug fixed with tests).
+  Published and installed locally; public DMG re-downloaded, identical to
+  the local build and verified. The release check of the tagged commit
+  failed because Homebrew moved the runner to ggml 1.2.0
+  (`libggml.1.dylib`); `build-app.sh` now derives the library name, and the
+  check passed on `9dd6623`:
+  https://github.com/BillMillWIll/local-flow/actions/runs/49095626496
 
 - 2.1.0 replaces the misleading comma field with an engine-aware dictionary.
   Existing lists are preserved. The app supports search, individual editing,
@@ -158,6 +165,11 @@ in `docs/agent/`.
 
 ## Next Sensible Steps
 
+0. Before the next release, upgrade the local Homebrew `whisper-cpp`/`ggml`
+   (2.2.0 was built with whisper.cpp 1.9.2 and ggml 0.20.0; the runner
+   already uses 1.9.6 and 1.2.0) and run the portable test with inference.
+   Compare Cohere and Whisper Turbo on the founder's real dictations before
+   any default change.
 1. Confirm the Apple engine and the clean-up with real microphone speech on
    a second Mac.
 2. Add Developer ID signing and notarization if distribution expands.
