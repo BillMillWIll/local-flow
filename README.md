@@ -28,16 +28,22 @@ to a transcription API.
 - configurable push-to-talk key, including `fn`/Globe
 - double-tap the key for hands-free dictation, tap again to insert
 - `Esc` cancels a running recording, nothing is inserted
-- three local engines: Apple speech recognition (macOS 26, no download),
-  NVIDIA Parakeet v3 and Whisper Large v3 Turbo
+- four local engines, shown side by side as cards with the same three
+  traits (accuracy, dictionary, download): Apple speech recognition
+  (macOS 26, no download), NVIDIA Parakeet v3, Whisper Large v3 Turbo and
+  Cohere Transcribe 2 (most accurate in German benchmarks, 1.5 GB)
+- switch the engine directly from the menu bar (**Spracherkennung**)
+- every downloaded engine runs as its own process per dictation and frees
+  its memory right afterwards
 - optional clean-up with Apple Intelligence: removes filler words and fixes
   punctuation on-device, switchable in the settings and the menu bar
 - searchable personal dictionary with preferred spellings and observed
   recognition errors, editing, undo, examples and a live correction preview
 - paste several words at once, one per line; existing comma lists migrate
   automatically, without losing words
-- corrections work with all three engines; Whisper also receives spelling
-  hints (hints improve recognition but do not guarantee it)
+- corrections work with all engines; Whisper and Cohere also receive the
+  dictionary words while recognising (hints improve recognition but do not
+  guarantee it)
 - spoken commands and text snippets such as `neue Zeile = \n`
 - protection against Whisper's silence hallucinations: minimum recording
   length, voice activity detection and a phrase filter
@@ -62,16 +68,16 @@ to a transcription API.
 Open **Wörterbuch → Wort hinzufügen…**. Enter the desired spelling and one
 actual recognition error, for example `Crockbot → GrokBot`. Save other
 variants, such as `Krugbot` and `Grockbot`, as additional entries with the
-same desired spelling. These exact corrections work with Apple, Parakeet
-and Whisper, regardless of capitalization. They do not change parts of
+same desired spelling. These exact corrections work with every engine,
+regardless of capitalization. They do not change parts of
 longer words or identifiers.
 
 Use **Beispiele** to fill an example before saving it, or **Mehrere Wörter
 einfügen…** to paste a list with one preferred word per line. The old
 comma-separated list is imported automatically. A word saved without an
 error variant fixes capitalization when the word is already recognized;
-only Whisper also uses it as a recognition hint. This does not train the
-Apple or Parakeet models.
+Whisper and Cohere also use it as a recognition hint. This does not train
+any model.
 
 The correction preview checks your dictionary and the text replacements
 immediately, without recording. **Sprechen → Aufnahme testen** checks the

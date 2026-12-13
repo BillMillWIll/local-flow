@@ -10,8 +10,12 @@ brew install whisper-cpp libomp create-dmg
 
 The build also needs Xcode 26 (macOS 26 SDK) because the Apple engine and the
 clean-up step use the `Speech` and `FoundationModels` frameworks of macOS 26.
-The resulting app still runs on macOS 14 and 15 with the Parakeet and Whisper
-engines.
+The resulting app still runs on macOS 14 and 15 with the Parakeet, Whisper
+and Cohere engines.
+
+`scripts/build-app.sh` downloads the CrispASR runtime for Cohere
+(`crispasr-macos-arm64.tar.gz`, version and SHA-256 pinned in the script)
+into `build/vendor` and stops if the checksum differs.
 
 Create the checked DMG:
 
@@ -32,8 +36,9 @@ The DMG contains:
 - a link to the macOS Applications folder
 - a compact visual drag-to-Applications installation layout
 - a written four-step guide for manual first-launch approval
-- bundled `whisper-cli` and `parakeet-cli` runtime with all ggml backends
-  and third-party notices
+- bundled `whisper-cli` and `parakeet-cli` runtime with all ggml backends,
+  the CrispASR runtime (`crispasr`, `libc2pa_c.dylib`) and third-party
+  notices
 - the Local Flow app icon
 
 It does not contain speech models, recordings, settings or credentials.

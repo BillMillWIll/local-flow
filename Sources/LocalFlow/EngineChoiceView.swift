@@ -149,6 +149,11 @@ private final class EngineCard: NSView {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     /// Labels would otherwise swallow the click; only the two buttons keep
     /// their own handling.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -222,17 +227,19 @@ private final class EngineCard: NSView {
         content.alignment = .leading
         content.spacing = 4
 
-        let row = NSStackView(views: [radio, content])
-        row.orientation = .horizontal
-        row.alignment = .top
-        row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        // Fixed edges instead of a horizontal stack: every card puts its
+        // status at the same right edge, whatever the text length.
+        radio.translatesAutoresizingMaskIntoConstraints = false
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(radio)
+        addSubview(content)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10)
+            radio.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            radio.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            content.leadingAnchor.constraint(equalTo: radio.trailingAnchor, constant: 8),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            content.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10)
         ] + [header, summaryLabel, traitsLabel, progress, errorRow].map {
             $0.widthAnchor.constraint(equalTo: content.widthAnchor)
         })

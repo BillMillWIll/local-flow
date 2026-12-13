@@ -16,6 +16,11 @@ the selected engine:
   `5359861c739e955e79d9a303bcbc70fb988958b1` and the Silero VAD model from
   `ggml-org/whisper-vad` at revision
   `9ffd54a1e1ee413ddf265af9913beaf518d1639b`.
+- Cohere: the model `cohere-transcribe-2-q5_k.gguf` from
+  `cstr/cohere-transcribe-2.0-GGUF` on Hugging Face at revision
+  `22225efed010d41d55c7b6e188111088fab07be4`. The bundled CrispASR runtime
+  receives a local model path, no auto-download option and an empty
+  standard input, so it cannot fetch anything on its own.
 - Apple: macOS downloads its own German speech asset through Apple if it is
   not installed yet.
 

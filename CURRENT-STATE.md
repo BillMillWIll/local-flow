@@ -19,17 +19,29 @@ in `docs/agent/`.
 
 ## Runtime Architecture
 
-- Three recognition engines behind `TranscriptionEngine`
+- Four recognition engines behind `TranscriptionEngine`
   (`Sources/LocalFlow/Engines/`):
   - `apple`: `SpeechAnalyzer`/`SpeechTranscriber` de-DE, macOS 26, no
     download; default when supported.
   - `parakeet`: `parakeet-cli` with `ggml-parakeet-tdt-0.6b-v3-q8_0.bin`
     (670 MB); default on macOS 14/15.
   - `whisperTurbo`: `whisper-cli` with `ggml-large-v3-turbo-q5_0.bin`
-    (550 MB) plus Silero VAD (1 MB); only engine that uses the custom word
-    prompt directly.
+    (550 MB) plus Silero VAD (1 MB); receives the dictionary words as prompt.
+  - `cohere` (since 2.2.0): CrispASR 0.8.59 `crispasr` with
+    `cohere-transcribe-2-q5_k.gguf` (1.5 GB, Apache 2.0), language fixed to
+    `de`, no VAD, dictionary words as `--hotwords` with boost 3. One process
+    per dictation like the other CLI engines: about 0.6 s for 7 s of speech
+    on an M1 Max including model loading, 1.8 GB only while recognising.
+    A one-second silent warm-up after download and at launch absorbs the
+    one-time Metal compilation (6.5 s) of a new binary.
+- Engine choice: cards in the Sprechen tab (`EngineChoiceView`) with the
+  same three traits per engine (accuracy, dictionary, download) and the
+  state per engine; the menu bar has a `Spracherkennung` submenu for quick
+  switching. Choosing an engine that is not loaded starts its download.
 - The app bundle includes `whisper-cli`, `parakeet-cli`, their libraries and
-  all ggml backends (`libggml-*.so`). ggml 0.20 searches Homebrew's
+  all ggml backends (`libggml-*.so`), plus `crispasr/crispasr` and
+  `crispasr/libc2pa_c.dylib` from the pinned CrispASR release (download and
+  SHA-256 check in `build-app.sh`; the CI build's absolute rpath is removed). ggml 0.20 searches Homebrew's
   `libexec` first and then the tool's own folder, so the backends live next
   to the tools in `whisper/bin`. The portable test verifies this with a
   sandbox that hides `/opt/homebrew`.
@@ -40,12 +52,13 @@ in `docs/agent/`.
   (observed errors and preferred spelling) → optional `TextCleanup` → spoken
   commands / text snippets. `CleanupGuard` protects dictionary names, command
   occurrences and explicit paragraphs, including short dictations.
-- Dictionary corrections work for all engines. Only Whisper receives the
-  word list as an acoustic spelling hint; this does not train any model.
+- Dictionary corrections work for all engines. Whisper and Cohere also
+  receive the word list while recognising; this does not train any model.
 - Replacement rules match the original input once, longest phrase first,
   with Unicode word boundaries and canonical normalization. Output cannot
   trigger another rule. Horizontal whitespace in phrases is flexible.
-- CLI stderr is drained while running; unused stdout goes to `/dev/null`.
+- CLI stderr is drained while running; unused stdout goes to `/dev/null`;
+  stdin is `/dev/null`, so no tool can wait for an answer.
   Both output channels previously could block on a full pipe.
 - Recording guards: recordings under 0.4 s are dropped as accidental taps,
   recordings stop automatically after 5 minutes, `Esc` cancels.
@@ -81,12 +94,13 @@ in `docs/agent/`.
   preferred spellings and exact recognition variants
 - `Sources/LocalFlow/OnboardingWindowController.swift`: four-step setup
 - `Sources/LocalFlow/Engines/`: engine protocol, runtime lookup, Whisper,
-  Parakeet, Apple
+  Parakeet, Apple, Cohere
+- `Sources/LocalFlow/EngineChoiceView.swift`: engine cards
 - `Sources/LocalFlow/TextCleanup.swift`: Apple Intelligence clean-up
 - `Sources/LocalFlow/SystemIntegration.swift`: sounds, login item
 - `Sources/LocalFlowCore/`: testable logic (engines, dictionary, gestures,
   state machine, cleaner, history)
-- `Tests/LocalFlowCoreTests/`: automated tests (83 as of 2.1.0)
+- `Tests/LocalFlowCoreTests/`: automated tests (96 as of 2.2.0)
 - `scripts/check-release.sh`: secret scan, tracked-file validation and tests
 - `scripts/build-app.sh`: portable application bundle
 - `scripts/build-dmg.sh`: final DMG and SHA-256 file
@@ -97,6 +111,12 @@ in `docs/agent/`.
 - `AUDIT-2026-09.md`: measured engine comparison behind the 2.0 decisions
 
 ## Release State
+
+- 2.2.0 adds Cohere Transcribe 2 as fourth engine, the engine cards and the
+  menu-bar engine switch. Defaults are unchanged (Apple on macOS 26, else
+  Parakeet). The UI concept came from Antigravity (Gemini 4 Neon) and was
+  revised by Claude: no ranking between Whisper and Parakeet, because the
+  two German benchmarks disagree on it.
 
 - 2.1.0 replaces the misleading comma field with an engine-aware dictionary.
   Existing lists are preserved. The app supports search, individual editing,
@@ -162,6 +182,6 @@ lokal lauffähige Modell für Deutsch (FLEURS de 3,31 % gegen 5,24 % für Parake
 v3 in derselben Messkette, Intervalle getrennt). Eine Wortliste dafür gibt es
 seit 09.12. über CrispASR. Es löst Qwen3-ASR und Granite 4.1 als ersten
 Herausforderer ab. Gegen Apple gibt es nur ein Indiz (Apple 7,6 % gegen Parakeet
-6,29 % in einer Einzelmessung). Noch nicht lokal gemessen; ein Standardwechsel
-erst nach dem Vergleich mit echten Diktaten. Offene Integrationsfrage: Das
-Modell muss vermutlich im Speicher bleiben.
+6,29 % in einer Einzelmessung). Seit 2.2.0 eingebaut und lokal gemessen
+(schneller als Whisper Turbo, kein residentes Modell); ein Standardwechsel erst
+nach dem Vergleich mit echten Diktaten.

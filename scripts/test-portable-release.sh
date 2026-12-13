@@ -8,6 +8,7 @@ WHISPER_BINARY="$APP_DIR/Contents/Resources/whisper/bin/whisper-cli"
 PARAKEET_BINARY="$APP_DIR/Contents/Resources/whisper/bin/parakeet-cli"
 RUNTIME_LIB_DIR="$APP_DIR/Contents/Resources/whisper/lib"
 RUNTIME_BIN_DIR="$APP_DIR/Contents/Resources/whisper/bin"
+CRISPASR_BINARY="$APP_DIR/Contents/Resources/crispasr/crispasr"
 # Simuliert einen Mac ohne Homebrew: Der Homebrew-Ordner ist unsichtbar, die
 # Tools müssen ihre Backends aus dem Bundle laden.
 NO_HOMEBREW_PROFILE='(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew"))'
@@ -31,7 +32,8 @@ if [[ "$(file "$APP_BINARY")" != *"arm64"* ]]; then
 fi
 
 if {
-    otool -L "$WHISPER_BINARY" "$PARAKEET_BINARY"
+    otool -L "$WHISPER_BINARY" "$PARAKEET_BINARY" "$CRISPASR_BINARY"
+    otool -L "$(dirname "$CRISPASR_BINARY")/libc2pa_c.dylib"
     find "$RUNTIME_LIB_DIR" -name '*.dylib' -exec otool -L {} \;
     find "$RUNTIME_BIN_DIR" -name '*.so' -exec otool -L {} \;
 } | grep -Eq '/opt/homebrew|/usr/local'; then
@@ -47,9 +49,23 @@ for required_file in \
     "$APP_DIR/Contents/Resources/licenses/libomp-LICENSE.txt" \
     "$APP_DIR/Contents/Resources/licenses/whisper.cpp-LICENSE.txt" \
     "$APP_DIR/Contents/Resources/licenses/ggml-LICENSE.txt" \
-    "$APP_DIR/Contents/Resources/licenses/Local-Flow-LICENSE.txt"; do
+    "$APP_DIR/Contents/Resources/licenses/Local-Flow-LICENSE.txt" \
+    "$CRISPASR_BINARY" \
+    "$(dirname "$CRISPASR_BINARY")/libc2pa_c.dylib" \
+    "$APP_DIR/Contents/Resources/licenses/CrispASR-LICENSE.txt" \
+    "$APP_DIR/Contents/Resources/licenses/c2pa-rs-LICENSE-MIT.txt"; do
     test -s "$required_file"
 done
+
+# CrispASR darf nur neben sich selbst nach Bibliotheken suchen.
+if otool -l "$CRISPASR_BINARY" | awk '/cmd LC_RPATH/ {getline; getline; print $2}' | grep -vq '^@loader_path$'; then
+    echo "Abbruch: crispasr enthält einen fremden Bibliothekssuchpfad." >&2
+    exit 1
+fi
+if ! without_homebrew "$CRISPASR_BINARY" --version 2>&1 | grep -Fq "version       : 0.8.59"; then
+    echo "Abbruch: Das gebündelte crispasr startet ohne Homebrew nicht." >&2
+    exit 1
+fi
 ls "$RUNTIME_BIN_DIR"/libggml-cpu-*.so >/dev/null
 
 # Seit whisper.cpp 1.9.5 beendet sich -h vor dem Laden der Backends.
@@ -107,6 +123,8 @@ fi
 
 LOCAL_FLOW_MODEL_DIRECTORY="$MODEL_DIR" "$APP_BINARY" --download-model parakeet
 LOCAL_FLOW_MODEL_DIRECTORY="$MODEL_DIR" "$APP_BINARY" --download-model whisperTurbo
+LOCAL_FLOW_MODEL_DIRECTORY="$MODEL_DIR" "$APP_BINARY" --download-model cohere
+COHERE_PATH="$MODEL_DIR/cohere-transcribe-2-q5_k.gguf"
 PARAKEET_PATH="$MODEL_DIR/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"
 TURBO_PATH="$MODEL_DIR/ggml-large-v3-turbo-q5_0.bin"
 
@@ -132,6 +150,16 @@ without_homebrew "$WHISPER_BINARY" \
     -of "$TEST_DIR/whisper" \
     -np >/dev/null 2>&1
 grep -Eiq 'Guten Tag|Test' "$TEST_DIR/whisper.txt"
+
+without_homebrew "$CRISPASR_BINARY" \
+    -m "$COHERE_PATH" \
+    -f "$TEST_DIR/test.wav" \
+    -l de \
+    --hotwords "Local Flow" --hotwords-boost 3 \
+    -otxt \
+    -of "$TEST_DIR/cohere" \
+    -np >/dev/null 2>&1 </dev/null
+grep -Eiq 'Guten Tag|Test' "$TEST_DIR/cohere.txt"
 
 codesign --verify --deep --strict "$APP_DIR"
 

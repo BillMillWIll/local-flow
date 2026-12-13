@@ -11,6 +11,15 @@ WHISPER_DIR="$RESOURCES_DIR/whisper"
 WHISPER_BIN_DIR="$WHISPER_DIR/bin"
 WHISPER_LIB_DIR="$WHISPER_DIR/lib"
 LICENSES_DIR="$RESOURCES_DIR/licenses"
+CRISPASR_DIR="$RESOURCES_DIR/crispasr"
+# CrispASR (MIT) führt Cohere Transcribe 2 aus. Es bringt sein eigenes,
+# statisch gelinktes ggml mit Metal mit und liegt deshalb getrennt von den
+# whisper.cpp-Backends. Version und Prüfsumme sind fest; eine neue Version
+# braucht einen neuen Portabilitätstest.
+CRISPASR_VERSION="0.8.59"
+CRISPASR_SHA256="ca9f6356d01b288672d8ab2c7ecedbd8b7e87f2ed03ea31ed1aed735652dba08"
+CRISPASR_URL="https://github.com/CrispStrobe/CrispASR/releases/download/v$CRISPASR_VERSION/crispasr-macos-arm64.tar.gz"
+VENDOR_DIR="$BUILD_DIR/vendor"
 ICONSET_DIR="$BUILD_DIR/LocalFlow.iconset"
 VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
@@ -28,8 +37,27 @@ fi
 cd "$ROOT_DIR"
 swift build -c release
 
+mkdir -p "$VENDOR_DIR"
+CRISPASR_ARCHIVE="$VENDOR_DIR/crispasr-$CRISPASR_VERSION-macos-arm64.tar.gz"
+crispasr_archive_valid() {
+    [[ -f "$CRISPASR_ARCHIVE" ]] && echo "$CRISPASR_SHA256  $CRISPASR_ARCHIVE" | shasum -a 256 -c - >/dev/null 2>&1
+}
+if ! crispasr_archive_valid; then
+    curl -fsSL --retry 3 -o "$CRISPASR_ARCHIVE.part" "$CRISPASR_URL"
+    mv "$CRISPASR_ARCHIVE.part" "$CRISPASR_ARCHIVE"
+fi
+if ! crispasr_archive_valid; then
+    echo "Abbruch: Prüfsumme von CrispASR $CRISPASR_VERSION stimmt nicht." >&2
+    exit 1
+fi
+CRISPASR_SOURCE="$VENDOR_DIR/crispasr-$CRISPASR_VERSION"
+rm -rf "$CRISPASR_SOURCE"
+mkdir -p "$CRISPASR_SOURCE"
+tar -xzf "$CRISPASR_ARCHIVE" -C "$CRISPASR_SOURCE"
+CRISPASR_SOURCE="$CRISPASR_SOURCE/crispasr-macos-arm64"
+
 rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR" "$WHISPER_BIN_DIR" "$WHISPER_LIB_DIR" "$LICENSES_DIR"
+mkdir -p "$MACOS_DIR" "$WHISPER_BIN_DIR" "$WHISPER_LIB_DIR" "$LICENSES_DIR" "$CRISPASR_DIR"
 cp ".build/release/LocalFlow" "$MACOS_DIR/LocalFlow"
 cp -L "$WHISPER_PREFIX/bin/whisper-cli" "$WHISPER_BIN_DIR/whisper-cli"
 cp -L "$WHISPER_PREFIX/bin/parakeet-cli" "$WHISPER_BIN_DIR/parakeet-cli"
@@ -58,6 +86,21 @@ cp "$GGML_PREFIX/LICENSE" "$LICENSES_DIR/ggml-LICENSE.txt"
 cp "$ROOT_DIR/ThirdParty/libomp-LICENSE.txt" "$LICENSES_DIR/libomp-LICENSE.txt"
 cp "$ROOT_DIR/THIRD-PARTY-NOTICES.md" "$LICENSES_DIR/THIRD-PARTY-NOTICES.md"
 cp "$ROOT_DIR/LICENSE" "$LICENSES_DIR/Local-Flow-LICENSE.txt"
+cp "$CRISPASR_SOURCE/crispasr" "$CRISPASR_DIR/crispasr"
+cp "$CRISPASR_SOURCE/libc2pa_c.dylib" "$CRISPASR_DIR/libc2pa_c.dylib"
+chmod 755 "$CRISPASR_DIR/crispasr"
+chmod u+w "$CRISPASR_DIR/libc2pa_c.dylib"
+cp "$CRISPASR_SOURCE/LICENSE" "$LICENSES_DIR/CrispASR-LICENSE.txt"
+cp "$CRISPASR_SOURCE/THIRD_PARTY_NOTICES.txt" "$LICENSES_DIR/CrispASR-THIRD-PARTY-NOTICES.txt"
+cp "$ROOT_DIR/ThirdParty/c2pa-rs-LICENSE-MIT.txt" "$LICENSES_DIR/c2pa-rs-LICENSE-MIT.txt"
+# Der CI-Build von CrispASR trägt einen absoluten Suchpfad seines Build-Rechners
+# (/Users/runner/...). Auf fremden Macs wäre das ein Ort, aus dem sich eine
+# Bibliothek unterschieben ließe; nur @loader_path bleibt.
+for rpath in $(otool -l "$CRISPASR_DIR/crispasr" | awk '/cmd LC_RPATH/ {getline; getline; print $2}'); do
+    if [[ "$rpath" == /* ]]; then
+        install_name_tool -delete_rpath "$rpath" "$CRISPASR_DIR/crispasr"
+    fi
+done
 
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"
@@ -182,6 +225,8 @@ for backend in "${GGML_BACKENDS[@]}"; do
 done
 codesign --force --sign - "$WHISPER_BIN_DIR/whisper-cli"
 codesign --force --sign - "$WHISPER_BIN_DIR/parakeet-cli"
+codesign --force --sign - "$CRISPASR_DIR/libc2pa_c.dylib"
+codesign --force --sign - "$CRISPASR_DIR/crispasr"
 
 codesign \
     --force \

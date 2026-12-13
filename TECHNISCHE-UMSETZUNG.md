@@ -13,6 +13,9 @@ Apple-Engine und die Bereinigung brauchen macOS 26.
 - whisper.cpp: `whisper-cli` (Whisper Turbo + Silero VAD) und `parakeet-cli`
   (Parakeet TDT v3), je als eigener Prozess; die ggml-Backends liegen neben
   den Tools im Bundle
+- CrispASR 0.8.59: `crispasr` (Cohere Transcribe 2, Q5_K) als eigener
+  Prozess je Diktat, mit statisch gelinktem ggml/Metal; die Wörter des
+  Wörterbuchs gehen als `--hotwords` mit Boost 3 mit, kein VAD
 - FoundationModels (macOS 26): optionale Bereinigung mit dem On-Device-LLM
 - CryptoKit: SHA-256-Prüfung heruntergeladener Modelle
 - URLSession-Delegate: sichtbarer Download-Fortschritt
@@ -49,6 +52,8 @@ Local Flow.app/
         ├── whisper/bin/parakeet-cli
         ├── whisper/bin/libggml-*.so (Metal-, CPU- und BLAS-Backends)
         ├── whisper/lib/*.dylib      (libwhisper, libparakeet, libggml, libomp)
+        ├── crispasr/crispasr        (Cohere; Suchpfad nur @loader_path)
+        ├── crispasr/libc2pa_c.dylib (von CrispASR gelinkt, von Local Flow ungenutzt)
         └── licenses/
 ```
 
@@ -65,7 +70,7 @@ Modellordner:
 
 ```bash
 LOCAL_FLOW_MODEL_DIRECTORY=/tmp/local-flow-models \
-  LocalFlow --download-model parakeet   # auch: whisperTurbo, vad, small
+  LocalFlow --download-model parakeet   # auch: whisperTurbo, cohere, vad, small
 ```
 
 ## Tests
@@ -81,7 +86,8 @@ Die Tests decken unter anderem ab:
 - Halluzinations-Filter
 - freie Tasten, Modifier, `fn`/Globe und Medientasten
 - Mikrofon-Auswahl, Transkriptbereinigung und 5er-Historie
-- Whisper- und Parakeet-Kommandozeilenargumente
+- Whisper-, Parakeet- und Cohere-Kommandozeilenargumente inklusive Wortliste
+- Texte und Zustände der Engine-Karten und des Menüleisten-Umschalters
 
 Vor jedem Release:
 
