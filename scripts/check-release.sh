@@ -16,16 +16,32 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     fi
 fi
 
-if rg --hidden -n -i "$SECRET_PATTERN" \
+# rg endet mit 0 bei Treffern, 1 ohne Treffer und sonst mit einem Fehler.
+# Ein fehlendes rg oder ein Lesefehler darf nicht als „sauber“ gelten.
+if ! command -v rg >/dev/null 2>&1; then
+    echo "Abbruch: ripgrep fehlt für den Geheimnis-Scan. Installation: brew install ripgrep" >&2
+    exit 1
+fi
+secret_scan_status=0
+rg --hidden -n -i "$SECRET_PATTERN" \
     -g '!/.git/**' \
     -g '!/.build/**' \
     -g '!/build/**' \
     -g '!/dist/**' \
     -g '!scripts/check-release.sh' \
-    .; then
-    echo "Abbruch: Möglicher Schlüssel oder Zugangswert gefunden." >&2
-    exit 1
-fi
+    . || secret_scan_status=$?
+case "$secret_scan_status" in
+    0)
+        echo "Abbruch: Möglicher Schlüssel oder Zugangswert gefunden." >&2
+        exit 1
+        ;;
+    1)
+        ;;
+    *)
+        echo "Abbruch: Geheimnis-Scan fehlgeschlagen (rg-Status $secret_scan_status)." >&2
+        exit 1
+        ;;
+esac
 
 swift test
 "$ROOT_DIR/scripts/test-dmg-layout.sh"

@@ -86,7 +86,8 @@ struct AppleSpeechEngine: TranscriptionEngine {
             await analyzer.cancelAndFinishNow()
         }
 
-        return TranscriptCleaner.clean(try await collected)
+        let text = TranscriptCleaner.clean(try await collected, removingWhisperHallucinations: false)
+        return TranscriptCleaner.isAppleNoiseArtifact(text) ? "" : text
     }
 
     private static func collect(_ transcriber: SpeechTranscriber) async throws -> String {

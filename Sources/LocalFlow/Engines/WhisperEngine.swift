@@ -25,7 +25,12 @@ struct WhisperEngine: TranscriptionEngine {
             vadModelPath: vadPath
         )
 
-        try EngineRuntime.run(executableURL, arguments: invocation.arguments)
-        return try EngineRuntime.readTranscript(outputPath: outputURL)
+        return try EngineRuntime.transcribe(
+            executableURL,
+            arguments: invocation.arguments,
+            audioURL: audioURL,
+            outputURL: outputURL,
+            removingWhisperHallucinations: true
+        )
     }
 }

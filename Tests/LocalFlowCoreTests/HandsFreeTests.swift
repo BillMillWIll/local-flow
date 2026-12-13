@@ -63,10 +63,24 @@ import Testing
 
     #expect(state.stop() == .none)
     _ = state.press()
-    #expect(state.stop() == .none)
     _ = state.recordingDidStart()
     #expect(state.stop() == .stopRecording)
     #expect(state.release() == .none)
+}
+
+@Test func stopDuringStartIsRememberedNotSwallowed() {
+    var menuStop = PushToTalkState()
+    _ = menuStop.press()
+    menuStop.enableHandsFree()
+    #expect(menuStop.stop() == .none)
+    #expect(menuStop.recordingDidStart() == .stopRecording)
+
+    var keyStop = PushToTalkState()
+    _ = keyStop.press()
+    keyStop.enableHandsFree()
+    #expect(keyStop.press() == .none)
+    #expect(keyStop.release() == .none)
+    #expect(keyStop.recordingDidStart() == .stopRecording)
 }
 
 @Test func describesNewActivities() {

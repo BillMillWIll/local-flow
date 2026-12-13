@@ -197,8 +197,16 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         microphonePopup.removeAllItems()
         microphonePopup.addItems(withTitles: availableMicrophones.map(\.title))
 
-        let selectedIndex = availableMicrophones.firstIndex(of: selected) ?? 0
-        microphonePopup.selectItem(at: selectedIndex)
+        // Matched by device, not by name: renamed AirPods are still the same
+        // microphone. A device that is not connected stays visible so the
+        // display matches what Local Flow will try first.
+        if let index = availableMicrophones.firstIndex(where: { $0.deviceID == selected.deviceID }) {
+            microphonePopup.selectItem(at: index)
+        } else {
+            availableMicrophones.append(selected)
+            microphonePopup.addItem(withTitle: "\(selected.title) (nicht verbunden, nutzt Systemstandard)")
+            microphonePopup.selectItem(at: availableMicrophones.count - 1)
+        }
     }
 
     // MARK: - Layout
@@ -711,6 +719,12 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
                 self.finishKeyCapture(with: key)
                 return nil
             }
+            if event.type == .keyDown {
+                // Letters, Space or Backspace would also type or delete in the
+                // app while held.
+                self.setStatus("Diese Taste schreibt Text. Bitte eine Sondertaste wie rechte ⌥, ⇧ oder eine F-Taste drücken.")
+                return nil
+            }
             return event
         }
     }
@@ -737,7 +751,8 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             return .learned(keyCode: event.keyCode, displayName: modifierKeyName(event.keyCode), isModifier: true)
         }
 
-        guard event.type == .keyDown, !event.isARepeat else { return nil }
+        guard event.type == .keyDown, !event.isARepeat,
+              PushToTalkKey.learnableKeyCodes.contains(event.keyCode) else { return nil }
         let known = PushToTalkKey.allCases.first { $0.keyCode == event.keyCode }
         return .learned(keyCode: event.keyCode, displayName: known?.title ?? keyName(for: event), isModifier: false)
     }

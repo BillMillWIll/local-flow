@@ -25,7 +25,7 @@ jobs:
           test "$(uname -m)" = "arm64"
 
       - name: Install release dependencies
-        run: brew install whisper-cpp libomp create-dmg
+        run: brew install cmake ripgrep create-dmg
 
       - name: Test and scan
         run: ./scripts/check-release.sh

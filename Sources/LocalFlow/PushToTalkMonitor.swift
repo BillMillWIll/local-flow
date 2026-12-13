@@ -15,17 +15,23 @@ final class PushToTalkMonitor {
     private let onPress: () -> Void
     private let onRelease: () -> Void
     private let onEscape: () -> Void
+    private let onChord: () -> Void
 
+    /// `onChord` fires when another key goes down while the push-to-talk key
+    /// is held: the key is part of a shortcut (⇧ for a capital letter, ⌘C),
+    /// not a dictation.
     init(
         key: PushToTalkKey,
         onPress: @escaping () -> Void,
         onRelease: @escaping () -> Void,
-        onEscape: @escaping () -> Void
+        onEscape: @escaping () -> Void,
+        onChord: @escaping () -> Void
     ) {
         self.key = key
         self.onPress = onPress
         self.onRelease = onRelease
         self.onEscape = onEscape
+        self.onChord = onChord
     }
 
     func start() {
@@ -56,6 +62,15 @@ final class PushToTalkMonitor {
 
         if event.type == .keyDown, event.keyCode == 53, key.keyCode != 53, !event.isARepeat {
             onEscape()
+            return
+        }
+
+        // A learned media key arrives only as a media event; its stored key
+        // code 0 is the "A" key.
+        guard key.usesKeyboardEvents else { return }
+
+        if event.type == .keyDown, event.keyCode != key.keyCode, isPressed {
+            onChord()
             return
         }
 

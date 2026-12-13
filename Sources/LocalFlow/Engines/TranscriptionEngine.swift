@@ -53,8 +53,35 @@ enum EngineRuntime {
         ProcessInfo.processInfo.environment
     }
 
-    static func run(_ executableURL: URL, arguments: [String]) throws {
-        let result = try LocalProcess.run(executableURL, arguments: arguments)
+    /// Runs a tool that writes `<outputURL>.txt` and returns the cleaned
+    /// text. The text file is removed in every case, also when the tool
+    /// fails: it holds the dictation.
+    static func transcribe(
+        _ executableURL: URL,
+        arguments: [String],
+        audioURL: URL,
+        outputURL: URL,
+        removingWhisperHallucinations: Bool
+    ) throws -> String {
+        let textURL = outputURL.appendingPathExtension("txt")
+        defer { try? FileManager.default.removeItem(at: textURL) }
+        try run(executableURL, arguments: arguments, timeout: timeout(forAudio: audioURL))
+        let transcript = try String(contentsOf: textURL, encoding: .utf8)
+        return TranscriptCleaner.clean(transcript, removingWhisperHallucinations: removingWhisperHallucinations)
+    }
+
+    static func timeout(forAudio audioURL: URL) -> TimeInterval {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: audioURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+        return RecognitionTimeout.seconds(forAudioBytes: bytes)
+    }
+
+    static func run(_ executableURL: URL, arguments: [String], timeout: TimeInterval? = nil) throws {
+        let result = try LocalProcess.run(executableURL, arguments: arguments, timeout: timeout)
+        if result.timedOut {
+            throw LocalFlowError.transcriptionFailed(
+                "Die Erkennung hat nicht geantwortet und wurde abgebrochen. Die Aufnahme lässt sich über das Menü erneut erkennen."
+            )
+        }
         guard result.status == 0 else {
             if result.uncaughtSignal {
                 throw LocalFlowError.transcriptionFailed(
@@ -76,11 +103,4 @@ enum EngineRuntime {
             .appendingPathComponent("local-flow-\(prefix)-\(UUID().uuidString)")
     }
 
-    /// Reads, cleans and deletes the tool's text output.
-    static func readTranscript(outputPath: URL) throws -> String {
-        let textURL = outputPath.appendingPathExtension("txt")
-        defer { try? FileManager.default.removeItem(at: textURL) }
-        let transcript = try String(contentsOf: textURL, encoding: .utf8)
-        return TranscriptCleaner.clean(transcript)
-    }
 }

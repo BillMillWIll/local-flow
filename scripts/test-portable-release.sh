@@ -6,11 +6,9 @@ APP_DIR="$ROOT_DIR/build/Local Flow.app"
 APP_BINARY="$APP_DIR/Contents/MacOS/LocalFlow"
 WHISPER_BINARY="$APP_DIR/Contents/Resources/whisper/bin/whisper-cli"
 PARAKEET_BINARY="$APP_DIR/Contents/Resources/whisper/bin/parakeet-cli"
-RUNTIME_LIB_DIR="$APP_DIR/Contents/Resources/whisper/lib"
 RUNTIME_BIN_DIR="$APP_DIR/Contents/Resources/whisper/bin"
 CRISPASR_BINARY="$APP_DIR/Contents/Resources/crispasr/crispasr"
-# Simuliert einen Mac ohne Homebrew: Der Homebrew-Ordner ist unsichtbar, die
-# Tools müssen ihre Backends aus dem Bundle laden.
+# Simuliert einen Mac ohne Homebrew: Der Homebrew-Ordner ist unsichtbar.
 NO_HOMEBREW_PROFILE='(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew"))'
 without_homebrew() {
     sandbox-exec -p "$NO_HOMEBREW_PROFILE" "$@"
@@ -34,8 +32,6 @@ fi
 if {
     otool -L "$WHISPER_BINARY" "$PARAKEET_BINARY" "$CRISPASR_BINARY"
     otool -L "$(dirname "$CRISPASR_BINARY")/libc2pa_c.dylib"
-    find "$RUNTIME_LIB_DIR" -name '*.dylib' -exec otool -L {} \;
-    find "$RUNTIME_BIN_DIR" -name '*.so' -exec otool -L {} \;
 } | grep -Eq '/opt/homebrew|/usr/local'; then
     echo "Abbruch: Das App-Bundle enthält eine zwingende Homebrew-Abhängigkeit." >&2
     exit 1
@@ -43,10 +39,7 @@ fi
 
 for required_file in \
     "$PARAKEET_BINARY" \
-    "$RUNTIME_LIB_DIR/libparakeet.1.dylib" \
-    "$RUNTIME_BIN_DIR/libggml-metal.so" \
     "$APP_DIR/Contents/Resources/LocalFlow.icns" \
-    "$APP_DIR/Contents/Resources/licenses/libomp-LICENSE.txt" \
     "$APP_DIR/Contents/Resources/licenses/whisper.cpp-LICENSE.txt" \
     "$APP_DIR/Contents/Resources/licenses/ggml-LICENSE.txt" \
     "$APP_DIR/Contents/Resources/licenses/Local-Flow-LICENSE.txt" \
@@ -66,11 +59,15 @@ if ! without_homebrew "$CRISPASR_BINARY" --version 2>&1 | grep -Eq "version +: +
     echo "Abbruch: Das gebündelte crispasr startet ohne Homebrew nicht." >&2
     exit 1
 fi
-ls "$RUNTIME_BIN_DIR"/libggml-cpu-*.so >/dev/null
+# Whisper und Parakeet sind statisch gebaut: nichts außer den Programmen.
+if [[ "$(ls "$RUNTIME_BIN_DIR")" != $'parakeet-cli\nwhisper-cli' ]]; then
+    echo "Abbruch: Unerwartete Dateien neben whisper-cli/parakeet-cli." >&2
+    ls "$RUNTIME_BIN_DIR" >&2
+    exit 1
+fi
 
-# Seit whisper.cpp 1.9.5 beendet sich -h vor dem Laden der Backends.
 # Eine echte WAV mit vorhandener, ungültiger Mini-Modelldatei erreicht die
-# Runtime-Initialisierung, ohne ein großes Sprachmodell laden zu müssen.
+# Metal-Initialisierung, ohne ein großes Sprachmodell laden zu müssen.
 python3 - "$TEST_DIR/backend-check.wav" "$TEST_DIR/backend-check.bin" <<'PY'
 import sys
 import wave
@@ -82,31 +79,16 @@ with wave.open(sys.argv[1], "wb") as audio:
 with open(sys.argv[2], "wb") as model:
     model.write(b"\0\0\0\0")
 PY
-backend_probe() {
-    "$@" -m "$TEST_DIR/backend-check.bin" -f "$TEST_DIR/backend-check.wav"
-}
 
-# Die Backends müssen aus dem Bundle geladen werden, nicht aus Homebrew.
+# Metal muss aus dem Programm selbst kommen, ohne Homebrew.
 for tool in "$WHISPER_BINARY" "$PARAKEET_BINARY"; do
-    backend_output="$(backend_probe without_homebrew "$tool" 2>&1 || true)"
-    backend_log="$(print -r -- "$backend_output" | grep -F 'load_backend: loaded' || true)"
-    if ! print -r -- "$backend_log" | grep -Fq "loaded MTL backend from $RUNTIME_BIN_DIR"; then
-        echo "Abbruch: $(basename "$tool") lädt das Metal-Backend nicht aus dem Bundle." >&2
-        print -r -- "$backend_output" >&2
-        exit 1
-    fi
-    if ! print -r -- "$backend_log" | grep -Fq "loaded CPU backend from $RUNTIME_BIN_DIR"; then
-        echo "Abbruch: $(basename "$tool") lädt das CPU-Backend nicht aus dem Bundle." >&2
-        print -r -- "$backend_output" >&2
+    backend_output="$(without_homebrew "$tool" -m "$TEST_DIR/backend-check.bin" -f "$TEST_DIR/backend-check.wav" 2>&1 || true)"
+    if ! print -r -- "$backend_output" | grep -Fq "using embedded metal library"; then
+        echo "Abbruch: $(basename "$tool") startet Metal ohne Homebrew nicht." >&2
+        print -r -- "$backend_output" | tail -20 >&2
         exit 1
     fi
 done
-
-# Auch mit sichtbarem Homebrew dürfen keine fremden Backends geladen werden.
-if (backend_probe "$WHISPER_BINARY" 2>&1 || true) | grep -F 'load_backend: loaded' | grep -Fq '/opt/homebrew'; then
-    echo "Abbruch: whisper-cli lädt Backends aus Homebrew statt aus dem Bundle." >&2
-    exit 1
-fi
 
 mkdir -p "$MODEL_DIR"
 LOCAL_FLOW_MODEL_DIRECTORY="$MODEL_DIR" "$APP_BINARY" --download-model vad

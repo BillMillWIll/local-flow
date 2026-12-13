@@ -271,8 +271,13 @@ public struct TemporaryValueRestoration<Value: Sendable>: Sendable {
 
     public init() {}
 
+    /// Keeps the first value until it is taken: a second switch before the
+    /// restore must not replace the user's original device with the
+    /// temporary one.
     public mutating func remember(_ value: Value) {
-        rememberedValue = value
+        if rememberedValue == nil {
+            rememberedValue = value
+        }
     }
 
     public mutating func takeRememberedValue() -> Value? {
@@ -835,6 +840,12 @@ public struct PushToTalkState: Sendable {
             isHandsFree = false
             return .stopRecording
         }
+        if isHandsFree, phase == .starting {
+            // Stop wanted before the microphone was open: stop right after.
+            phase = .waitingToStop
+            isHandsFree = false
+            return .none
+        }
         guard phase == .idle else { return .none }
         phase = .starting
         return .startRecording
@@ -879,6 +890,12 @@ public struct PushToTalkState: Sendable {
 
     /// Ends a running recording from outside (time limit, menu).
     public mutating func stop() -> Action {
+        if phase == .starting {
+            // Remembered; `recordingDidStart` then stops at once.
+            phase = .waitingToStop
+            isHandsFree = false
+            return .none
+        }
         guard phase == .recording else { return .none }
         phase = .processing
         isHandsFree = false

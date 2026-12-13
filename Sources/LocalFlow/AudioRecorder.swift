@@ -11,13 +11,22 @@ final class AudioRecorder {
     private var recorder: AVAudioRecorder?
     private var inputDeviceRestoration = TemporaryValueRestoration<AudioDeviceID>()
 
-    func start(microphone: MicrophoneSelection) async throws {
+    /// Returns `true` when the chosen microphone is not connected and the
+    /// system default records instead; a missing USB microphone or AirPods
+    /// must not make every dictation fail.
+    @discardableResult
+    func start(microphone: MicrophoneSelection) async throws -> Bool {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw LocalFlowError.microphoneDenied
         }
 
+        var usesFallback = false
         if let deviceID = microphone.deviceID {
-            try switchDefaultInputDevice(to: deviceID)
+            if Self.audioDeviceID(for: deviceID) == nil {
+                usesFallback = true
+            } else {
+                try switchDefaultInputDevice(to: deviceID)
+            }
         }
 
         if let previous = recorder {
@@ -48,6 +57,7 @@ final class AudioRecorder {
             restoreDefaultInputDevice()
             throw error
         }
+        return usesFallback
     }
 
     func stop() throws -> URL {

@@ -59,11 +59,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recordingEngine: RecognitionEngine?
     private var deferredStatusReset = DeferredReset()
     private var maximumDurationTask: Task<Void, Never>?
+    /// The start of the current recording (sound, microphone). A new
+    /// recording waits for it, so an older start can never touch it.
+    private var recordingStartTask: Task<Void, Never>?
+    private var testRecordingTask: Task<Void, Never>?
+    /// The push-to-talk key was part of a shortcut during this press.
+    private var chordedPress = false
+    /// The chosen microphone was missing and the system default recorded.
+    private var microphoneFellBack = false
+    /// The audio of the last dictation whose recognition failed. It stays
+    /// until the next dictation succeeds or the app quits, so a long
+    /// dictation is not lost to a crashed or hung tool.
+    private var retryableRecording: URL?
+    private var retryMenuItem: NSMenuItem!
+    private var isRetrying = false
+    /// What the user asked for; `cleanupEnabled` is what is possible now.
+    private var cleanupWanted = false
     private var currentActivity = LocalFlowActivity.ready(keyTitle: "")
 
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Leftovers of a crash or force quit: recordings are never kept.
+        AudioRecorder.discardAllRecordings()
         loadSettings()
         configureStatusItem()
 
@@ -71,7 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             key: selectedKey,
             onPress: { [weak self] in self?.pushToTalkPressed() },
             onRelease: { [weak self] in self?.pushToTalkReleased() },
-            onEscape: { [weak self] in self?.cancelRecording() }
+            onEscape: { [weak self] in self?.cancelRecording() },
+            onChord: { [weak self] in self?.pushToTalkChorded() }
         )
         hotkeyMonitor?.start()
         configureSettingsWindow()
@@ -97,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { await refreshAppleSpeechState() }
+        refreshCleanupAvailability()
         refreshPermissions()
         refreshOnboarding()
         settingsWindowController?.setCleanupAvailability(TextCleanup.availability())
@@ -113,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Also gives the system its own microphone back when a manually
+        // chosen one is recording.
+        recorder.cancel()
         AudioRecorder.discardAllRecordings()
     }
 
@@ -132,7 +155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             personalDictionary = PersonalDictionary(legacyWords: defaults.string(forKey: Keys.customWords) ?? "")
         }
         replacementRulesText = defaults.string(forKey: Keys.replacementRules) ?? ReplacementRules.defaultText
-        cleanupEnabled = defaults.bool(forKey: Keys.cleanupEnabled) && TextCleanup.availability().isAvailable
+        cleanupWanted = defaults.bool(forKey: Keys.cleanupEnabled)
+        cleanupEnabled = cleanupWanted && TextCleanup.availability().isAvailable
         soundsEnabled = !defaults.bool(forKey: Keys.soundsDisabled)
         if cleanupEnabled {
             TextCleanup.prewarm()
@@ -175,6 +199,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         copyLatestMenuItem.target = self
         menu.addItem(copyLatestMenuItem)
+        retryMenuItem = NSMenuItem(
+            title: "Letzte Aufnahme erneut erkennen",
+            action: #selector(retryLastRecording),
+            keyEquivalent: ""
+        )
+        retryMenuItem.target = self
+        retryMenuItem.isHidden = true
+        menu.addItem(retryMenuItem)
 
         historyMenu = NSMenu(title: "Transkript-Historie")
         let historyItem = NSMenuItem(title: "Transkript-Historie", action: nil, keyEquivalent: "")
@@ -390,8 +422,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setCleanupEnabled(_ enabled: Bool) {
+        cleanupWanted = enabled
         cleanupEnabled = enabled && TextCleanup.availability().isAvailable
-        defaults.set(cleanupEnabled, forKey: Keys.cleanupEnabled)
+        defaults.set(enabled, forKey: Keys.cleanupEnabled)
         if cleanupEnabled {
             TextCleanup.prewarm()
         }
@@ -409,6 +442,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController?.setLoginItemEnabled(LoginItem.isEnabled)
     }
 
+    /// Apple Intelligence is often still loading right after login; the
+    /// clean-up the user switched on follows as soon as it is ready.
+    private func refreshCleanupAvailability() {
+        let possible = cleanupWanted && TextCleanup.availability().isAvailable
+        guard possible != cleanupEnabled else { return }
+        cleanupEnabled = possible
+        if possible {
+            TextCleanup.prewarm()
+        }
+        settingsWindowController?.setCleanupAvailability(TextCleanup.availability())
+        settingsWindowController?.setCleanupEnabled(cleanupEnabled)
+        updateCleanupMenuItem()
+        showReadyIfIdle()
+    }
+
     // MARK: - Recording
 
     private var now: TimeInterval {
@@ -418,6 +466,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func pushToTalkPressed() {
         if !pushToTalkState.isRecording, settingsWindowController?.isEditingSettings == true {
             doubleTap.reset()
+            return
+        }
+        if pushToTalkState.isProcessing || isRetrying {
+            // The last dictation is still being recognised; nothing records.
+            doubleTap.reset()
+            NSSound.beep()
             return
         }
         let isDoubleTap = doubleTap.press(at: now)
@@ -436,12 +490,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // A start cancelled with Esc is still opening the microphone.
+        guard recordingStartTask == nil else { return }
         guard canStartRecording() else { return }
         guard pushToTalkState.press() == .startRecording else { return }
         if isDoubleTap {
             pushToTalkState.enableHandsFree()
         }
         startRecording()
+    }
+
+    /// ⇧ for a capital letter or ⌘C with the push-to-talk key held is a
+    /// shortcut, not a dictation: the started recording is dropped quietly
+    /// and the press does not count towards a double tap.
+    private func pushToTalkChorded() {
+        chordedPress = true
+        doubleTap.reset()
+        guard pushToTalkState.isRecording, !pushToTalkState.isHandsFree else { return }
+        cancelRecording(quietly: true)
     }
 
     /// A download of another engine no longer blocks dictation with the
@@ -463,6 +529,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func pushToTalkReleased() {
+        if chordedPress {
+            chordedPress = false
+            doubleTap.reset()
+            return
+        }
         doubleTap.release(at: now)
         guard pushToTalkState.release() == .stopRecording else { return }
         stopAndTranscribe(destination: .paste)
@@ -470,15 +541,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startRecording() {
         recordingEngine = selectedEngine
+        refreshCleanupAvailability()
         let handsFree = pushToTalkState.isHandsFree
         setActivity(handsFree ? .handsFreeRecording : .recording)
 
-        Task {
+        recordingStartTask = Task {
+            defer { recordingStartTask = nil }
             do {
                 // Der Ton läuft vor der Aufnahme, sonst landet er im Transkript.
                 await playSoundAndWait(.start)
-                try await recorder.start(microphone: selectedMicrophone)
-                guard pushToTalkState.isRecording else {
+                guard !Task.isCancelled, pushToTalkState.isRecording else { return }
+                microphoneFellBack = try await recorder.start(microphone: selectedMicrophone)
+                guard !Task.isCancelled, pushToTalkState.isRecording else {
                     // Cancelled with Esc while the recorder was starting.
                     recorder.cancel()
                     return
@@ -516,24 +590,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        guard !pushToTalkState.isProcessing, !isRetrying, recordingStartTask == nil else { return }
         guard canStartRecording() else { return }
         guard pushToTalkState.press() == .startRecording else { return }
         pushToTalkState.enableHandsFree()
         startRecording()
     }
 
-    private func cancelRecording() {
+    private func cancelRecording(quietly: Bool = false) {
+        if !quietly, isTestRecording, testRecordingTask != nil {
+            cancelTestRecording()
+            return
+        }
         guard pushToTalkState.cancel() else { return }
         maximumDurationTask?.cancel()
+        recordingStartTask?.cancel()
         recorder.cancel()
         doubleTap.reset()
+        if quietly {
+            setActivity(readyActivity)
+            return
+        }
+        playSound(.cancel)
+        setActivity(.cancelled)
+        resetStatusSoon()
+    }
+
+    /// Esc during the four seconds of a test recording.
+    private func cancelTestRecording() {
+        testRecordingTask?.cancel()
+        testRecordingTask = nil
+        recorder.cancel()
+        isTestRecording = false
+        settingsWindowController?.setTestRecordingEnabled(true)
+        settingsWindowController?.setTestResult("Testaufnahme abgebrochen.")
+        onboardingWindowController?.setTestRunning(false)
         playSound(.cancel)
         setActivity(.cancelled)
         resetStatusSoon()
     }
 
     private func beginTestRecording() {
-        guard pushToTalkState.isIdle, canStartRecording() else { return }
+        guard pushToTalkState.isIdle, !isRetrying, recordingStartTask == nil, canStartRecording() else { return }
         recordingEngine = selectedEngine
         isTestRecording = true
         settingsWindowController?.setTestRecordingEnabled(false)
@@ -541,13 +639,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboardingWindowController?.setTestRunning(true)
         setActivity(.testRecording)
 
-        Task {
+        testRecordingTask = Task {
             do {
                 await playSoundAndWait(.start)
-                try await recorder.start(microphone: selectedMicrophone)
+                guard !Task.isCancelled else { return }
+                microphoneFellBack = try await recorder.start(microphone: selectedMicrophone)
+                guard !Task.isCancelled else {
+                    recorder.cancel()
+                    return
+                }
                 try await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                testRecordingTask = nil
                 stopAndTranscribe(destination: .test)
+            } catch is CancellationError {
+                return
             } catch {
+                testRecordingTask = nil
                 isTestRecording = false
                 recorder.cancel()
                 settingsWindowController?.setTestRecordingEnabled(true)
@@ -575,56 +683,108 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
 
-            setActivity(.processing)
             // The engine chosen when recording began: switching in the menu
             // during a hands-free recording must not lose the dictation.
-            let engine = EngineFactory.make(recordingEngine ?? selectedEngine)
+            let engine = recordingEngine ?? selectedEngine
             recordingEngine = nil
-            let dictionary = personalDictionary
-            let options = TranscriptionOptions(customWords: dictionary.promptWords)
-            let rules = ReplacementRules.parse(replacementRulesText)
-            let shouldClean = cleanupEnabled
-
-            Task {
-                let result: Result<String, Error>
-                do {
-                    let raw = try await engine.transcribe(audioURL: audioURL, options: options)
-                    var text = dictionary.apply(to: raw)
-                    if shouldClean, !text.isEmpty {
-                        setActivity(.cleaning)
-                        text = await TextCleanup.clean(text, protectedTerms: dictionary.promptWords, protectedCommands: rules.map(\.match))
-                    }
-                    text = ReplacementRules.apply(rules, to: text)
-                    let final = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if final.isEmpty {
-                        result = .failure(LocalFlowError.emptyTranscript)
-                    } else {
-                        result = .success(final)
-                    }
-                } catch {
-                    result = .failure(error)
-                }
-                AudioRecorder.discard(audioURL)
-                handleTranscription(result, destination: destination)
-            }
+            recognize(audioURL: audioURL, engine: engine, destination: destination)
         } catch {
             finishProcessing(destination: destination)
             show(error)
         }
     }
 
-    private func handleTranscription(_ result: Result<String, Error>, destination: TranscriptionDestination) {
+    /// Recognises a recording and inserts the text into the app that was in
+    /// front when the dictation ended.
+    private func recognize(audioURL: URL, engine recognitionEngine: RecognitionEngine, destination: TranscriptionDestination) {
+        setActivity(.processing)
+        let engine = EngineFactory.make(recognitionEngine)
+        let targetApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let dictionary = personalDictionary
+        let options = TranscriptionOptions(customWords: dictionary.promptWords)
+        let rules = ReplacementRules.parse(replacementRulesText)
+        let shouldClean = cleanupEnabled
+
+        Task {
+            let result: Result<String, Error>
+            do {
+                let raw = try await engine.transcribe(audioURL: audioURL, options: options)
+                var text = dictionary.apply(to: raw)
+                if shouldClean, !text.isEmpty {
+                    setActivity(.cleaning)
+                    text = await TextCleanup.clean(text, protectedTerms: dictionary.promptWords, protectedCommands: rules.map(\.match))
+                }
+                text = ReplacementRules.apply(rules, to: text)
+                let final = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if final.isEmpty {
+                    result = .failure(LocalFlowError.emptyTranscript)
+                } else {
+                    result = .success(final)
+                }
+            } catch {
+                result = .failure(error)
+            }
+            keepForRetryIfUseful(audioURL, after: result, destination: destination)
+            handleTranscription(result, destination: destination, targetApp: targetApp)
+        }
+    }
+
+    /// A failed recognition keeps its audio for "Letzte Aufnahme erneut
+    /// erkennen"; silence and successful dictations are deleted at once.
+    private func keepForRetryIfUseful(_ audioURL: URL, after result: Result<String, Error>, destination: TranscriptionDestination) {
+        var keep = false
+        if destination == .paste, case .failure(let error) = result {
+            if case .emptyTranscript? = error as? LocalFlowError {
+                keep = false
+            } else {
+                keep = true
+            }
+        }
+        if let previous = retryableRecording, previous != audioURL {
+            AudioRecorder.discard(previous)
+        }
+        retryableRecording = nil
+        if keep {
+            retryableRecording = audioURL
+        } else {
+            AudioRecorder.discard(audioURL)
+        }
+        retryMenuItem?.isHidden = retryableRecording == nil
+    }
+
+    @objc private func retryLastRecording() {
+        guard let audioURL = retryableRecording,
+              pushToTalkState.isIdle, !isTestRecording, !isRetrying, recordingStartTask == nil,
+              canStartRecording() else { return }
+        isRetrying = true
+        retryMenuItem.isHidden = true
+        recognize(audioURL: audioURL, engine: selectedEngine, destination: .paste)
+    }
+
+    private func handleTranscription(_ result: Result<String, Error>, destination: TranscriptionDestination, targetApp: pid_t?) {
         finishProcessing(destination: destination)
+        let fellBack = microphoneFellBack
+        microphoneFellBack = false
         do {
             let transcript = try result.get()
             recordTranscript(transcript)
 
             switch destination {
             case .paste:
-                try TextInserter.paste(transcript)
-                setActivity(.success("Eingefügt"))
+                if let targetApp, NSWorkspace.shared.frontmostApplication?.processIdentifier != targetApp {
+                    // Another app came to the front while recognising: the
+                    // text must not land in a chat it was not meant for.
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(transcript, forType: .string)
+                    setActivity(.success("App gewechselt: Text kopiert, mit ⌘V einfügen"))
+                } else {
+                    try TextInserter.paste(transcript)
+                    setActivity(.success(fellBack ? "Eingefügt (Mikrofon fehlte, Systemmikrofon genutzt)" : "Eingefügt"))
+                }
             case .test:
-                settingsWindowController?.setTestResult(transcript)
+                settingsWindowController?.setTestResult(
+                    fellBack ? "\(transcript)\n\n(Gewähltes Mikrofon nicht verbunden, Systemmikrofon genutzt.)" : transcript
+                )
                 onboardingTestCompleted = true
                 refreshOnboarding()
                 setActivity(.success("Test fertig"))
@@ -641,6 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func finishProcessing(destination: TranscriptionDestination) {
         switch destination {
         case .paste:
+            isRetrying = false
             pushToTalkState.processingDidFinish()
         case .test:
             isTestRecording = false
@@ -698,8 +859,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(transcript, forType: .string)
         settingsWindowController?.setTestResult("Kopiert: \(transcript)")
-        setActivity(.success("Text kopiert"))
-        resetStatusSoon()
+        // During a dictation the display keeps showing the recording.
+        if setBackgroundActivity(.success("Text kopiert")) {
+            resetStatusSoon()
+        }
     }
 
     // MARK: - Engine preparation
@@ -800,14 +963,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 updateMenuItem.representedObject = release.htmlURL
             } else if showCurrentResult {
                 settingsWindowController?.setUpdateCheckResult("App ist aktuell")
-                setActivity(.success("Local Flow ist aktuell"))
-                resetStatusSoon()
+                if setBackgroundActivity(.success("Local Flow ist aktuell")) {
+                    resetStatusSoon()
+                }
             }
         } catch {
             if showCurrentResult {
                 settingsWindowController?.setUpdateCheckResult("Update-Prüfung wiederholen")
-                setActivity(.failure("Update-Prüfung fehlgeschlagen"))
-                resetStatusSoon()
+                if setBackgroundActivity(.failure("Update-Prüfung fehlgeschlagen")) {
+                    resetStatusSoon()
+                }
             }
         }
     }
