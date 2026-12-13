@@ -732,8 +732,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A failed recognition keeps its audio for "Letzte Aufnahme erneut
     /// erkennen"; silence and successful dictations are deleted at once.
     private func keepForRetryIfUseful(_ audioURL: URL, after result: Result<String, Error>, destination: TranscriptionDestination) {
+        // A test recording never replaces the dictation kept for a retry.
+        guard destination == .paste else {
+            AudioRecorder.discard(audioURL)
+            return
+        }
         var keep = false
-        if destination == .paste, case .failure(let error) = result {
+        if case .failure(let error) = result {
             if case .emptyTranscript? = error as? LocalFlowError {
                 keep = false
             } else {
