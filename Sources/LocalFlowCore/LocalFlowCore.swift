@@ -21,6 +21,18 @@ public enum LocalFlowActivity: Equatable, Sendable {
     case cancelled
     case tooShort
 
+    /// Background news (download progress, "ready" after a download) may
+    /// replace this activity. A recording or a running transcription must
+    /// stay visible, otherwise nobody sees that the microphone is on.
+    public var yieldsToBackgroundStatus: Bool {
+        switch self {
+        case .recording, .handsFreeRecording, .testRecording, .processing, .cleaning:
+            return false
+        case .ready, .downloadingModel, .success, .failure, .cancelled, .tooShort:
+            return true
+        }
+    }
+
     public var title: String {
         switch self {
         case .ready:

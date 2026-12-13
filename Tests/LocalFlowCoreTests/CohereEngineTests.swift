@@ -112,3 +112,12 @@ import Testing
     #expect(words.count == CohereInvocation.maximumHotwords)
     #expect(words.first == "verbose")
 }
+
+@Test func downloadStatusNeverHidesARunningDictation() {
+    for busy in [LocalFlowActivity.recording, .handsFreeRecording, .testRecording, .processing, .cleaning] {
+        #expect(!busy.yieldsToBackgroundStatus)
+    }
+    for idle in [LocalFlowActivity.ready(keyTitle: "fn"), .downloadingModel(3), .success("ok"), .failure("x"), .cancelled, .tooShort] {
+        #expect(idle.yieldsToBackgroundStatus)
+    }
+}

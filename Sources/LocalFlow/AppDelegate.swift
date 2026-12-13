@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await refreshAppleSpeechState() }
         refreshPermissions()
         refreshOnboarding()
         settingsWindowController?.setCleanupAvailability(TextCleanup.availability())
@@ -743,7 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.setTransientState(.preparing(progress.percentage), for: engine)
                 }
                 self.onboardingWindowController?.setModelProgress(progress)
-                self.setActivity(.downloadingModel(progress.percentage))
+                self.setBackgroundActivity(.downloadingModel(progress.percentage))
             }
         }
 
@@ -751,7 +752,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboardingWindowController?.setModelProgress(
             ModelDownloadProgress(receivedBytes: 0, totalBytes: nil)
         )
-        setActivity(.downloadingModel(nil))
+        setBackgroundActivity(.downloadingModel(nil))
 
         do {
             if engine.requiresAppleSpeech {
@@ -766,12 +767,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setTransientState(nil, for: engine)
             refreshOnboarding()
             if engine == .cohere, selectedEngine == .cohere { CohereEngine.warmUpOnce() }
-            setActivity(.success("\(engine.shortTitle) ist bereit"))
-            resetStatusSoon()
+            if setBackgroundActivity(.success("\(engine.shortTitle) ist bereit")) {
+                resetStatusSoon()
+            }
         } catch {
             setTransientState(.failed(error.localizedDescription), for: engine)
             onboardingWindowController?.setModelDownloadFailed()
-            show(error)
+            // The card shows the failure; a running dictation keeps its display.
+            if currentActivity.yieldsToBackgroundStatus {
+                show(error)
+            }
         }
 
         if selectedEngine != engine {
@@ -858,6 +863,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             parts.append("bereinigt")
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// Download news must not hide a recording or a running transcription.
+    @discardableResult
+    private func setBackgroundActivity(_ activity: LocalFlowActivity) -> Bool {
+        guard currentActivity.yieldsToBackgroundStatus else { return false }
+        setActivity(activity)
+        return true
     }
 
     private func setActivity(_ activity: LocalFlowActivity) {
