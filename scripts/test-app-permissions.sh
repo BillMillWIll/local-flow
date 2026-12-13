@@ -6,9 +6,11 @@ APP_DIR="$ROOT_DIR/build/Local Flow.app"
 
 "$ROOT_DIR/scripts/build-app.sh" >/dev/null
 
-for dylib in "$APP_DIR/Contents/Resources/whisper/lib/"*.dylib; do
-    if [[ ! -w "$dylib" ]]; then
-        echo "Eingebettete Bibliothek ist für den Besitzer nicht schreibbar: $dylib" >&2
+# Eingebettete Programme und Bibliotheken müssen für den Besitzer schreibbar
+# sein, sonst scheitert das Ersetzen der App beim Update.
+for embedded in "$APP_DIR/Contents/Resources/whisper/bin/"* "$APP_DIR/Contents/Resources/crispasr/"*; do
+    if [[ ! -w "$embedded" ]]; then
+        echo "Eingebettete Datei ist für den Besitzer nicht schreibbar: $embedded" >&2
         exit 1
     fi
 done
